@@ -288,6 +288,230 @@
             content: "📄";
             font-size: 1rem;
         }
+
+        /* Mobile Responsive Styles */
+        @media (max-width: 768px) {
+            .header {
+                padding: 0.5rem 1rem;
+            }
+
+            .header h1 {
+                font-size: 1.2rem;
+            }
+
+            /* Stack controls vertically on mobile */
+            .controls {
+                bottom: 10px;
+                left: 10px;
+                right: 10px;
+                transform: none;
+                flex-direction: column;
+                padding: 0.8rem;
+                border-radius: 20px;
+                gap: 0.5rem;
+            }
+
+            .controls button {
+                width: 100%;
+                padding: 0.8rem;
+                font-size: 0.95rem;
+                justify-content: center;
+            }
+
+            .speed-control {
+                width: 100%;
+                padding: 0.8rem 0;
+                border-left: none;
+                border-top: 1px solid #e0e0e0;
+                justify-content: space-between;
+            }
+
+            .speed-control input[type="range"] {
+                flex: 1;
+                margin: 0 10px;
+            }
+
+            /* Move info panel to top for mobile */
+            .info-panel {
+                bottom: auto;
+                top: 120px;
+                left: 10px;
+                right: 10px;
+                padding: 0.6rem;
+                min-width: auto;
+                display: flex;
+                flex-wrap: wrap;
+                gap: 0.5rem;
+            }
+
+            .info-item {
+                flex: 1 1 45%;
+                font-size: 0.8rem;
+                margin: 0;
+            }
+
+            /* Adjust view controls for mobile */
+            .view-controls {
+                top: auto;
+                bottom: auto;
+                right: 10px;
+                left: 10px;
+                top: 60px;
+                padding: 0.3rem;
+                display: flex;
+                flex-direction: row;
+                overflow-x: auto;
+                border-radius: 10px;
+            }
+
+            .view-btn {
+                padding: 0.5rem 0.8rem;
+                font-size: 0.8rem;
+                white-space: nowrap;
+                flex: 0 0 auto;
+                margin: 0 0.2rem;
+            }
+
+            /* Adjust file input for mobile */
+            .file-input {
+                bottom: auto;
+                top: 170px;
+                right: 10px;
+                left: auto;
+            }
+
+            .file-label {
+                padding: 0.5rem 1rem;
+                font-size: 0.9rem;
+            }
+
+            /* Filename display for mobile */
+            .filename-display {
+                top: auto;
+                bottom: auto;
+                left: 10px;
+                right: auto;
+                top: 170px;
+                padding: 0.5rem 0.8rem;
+                font-size: 0.8rem;
+                max-width: calc(100% - 150px);
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
+        }
+
+        /* Smaller mobile devices */
+        @media (max-width: 480px) {
+            .header h1 {
+                font-size: 1rem;
+            }
+
+            .controls {
+                bottom: 5px;
+                left: 5px;
+                right: 5px;
+            }
+
+            .controls button {
+                padding: 0.7rem;
+                font-size: 0.9rem;
+            }
+
+            .info-panel {
+                top: 105px;
+                padding: 0.5rem;
+            }
+
+            .info-item {
+                flex: 1 1 100%;
+                padding: 0.2rem 0;
+            }
+
+            .view-controls {
+                top: 55px;
+            }
+
+            .view-btn {
+                padding: 0.4rem 0.6rem;
+                font-size: 0.75rem;
+            }
+
+            .filename-display {
+                top: 155px;
+                font-size: 0.75rem;
+            }
+
+            .file-input {
+                top: 155px;
+            }
+
+            .file-label {
+                padding: 0.4rem 0.8rem;
+                font-size: 0.85rem;
+            }
+        }
+
+        /* Landscape orientation adjustments */
+        @media (max-height: 500px) and (orientation: landscape) {
+            .header {
+                padding: 0.3rem 1rem;
+            }
+
+            .header h1 {
+                font-size: 1rem;
+            }
+
+            .controls {
+                flex-direction: row;
+                bottom: 5px;
+                padding: 0.5rem 1rem;
+            }
+
+            .controls button {
+                padding: 0.5rem 1rem;
+                width: auto;
+            }
+
+            .info-panel {
+                display: none; /* Hide in landscape to save space */
+            }
+
+            .view-controls {
+                top: 45px;
+            }
+
+            .filename-display {
+                top: 45px;
+            }
+
+            .file-input {
+                top: 45px;
+                right: auto;
+                left: 200px;
+            }
+        }
+
+        /* Touch-friendly adjustments */
+        @media (hover: none) and (pointer: coarse) {
+            .controls button {
+                min-height: 44px; /* iOS recommended touch target */
+            }
+
+            .view-btn {
+                min-height: 40px;
+            }
+
+            .file-label {
+                min-height: 44px;
+                display: flex;
+                align-items: center;
+            }
+
+            input[type="range"] {
+                min-height: 30px;
+            }
+        }
     </style>
 </head>
 <body>
