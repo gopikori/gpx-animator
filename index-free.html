@@ -215,8 +215,8 @@
 
         .file-input {
             position: absolute;
-            top: 20px;
-            left: 20px;
+            bottom: 30px;
+            right: 20px;
             z-index: 1000;
         }
 
@@ -378,9 +378,9 @@
                 attribution: '© Esri, Maxar, GeoEye, Earthstar Geographics',
                 maxZoom: 19
             }),
-            topo: L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
-                attribution: 'Map data: © OpenStreetMap contributors, SRTM | Map style: © OpenTopoMap',
-                maxZoom: 17
+            topo: L.tileLayer('https://tile.thunderforest.com/landscape/{z}/{x}/{y}.png?apikey=demo', {
+                attribution: '© Thunderforest, © OpenStreetMap contributors',
+                maxZoom: 18
             }),
             cycle: L.tileLayer('https://{s}.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png', {
                 attribution: 'Map data: © OpenStreetMap contributors | Map style: © CyclOSM',
