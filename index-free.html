@@ -774,8 +774,6 @@
                 const animationData = timeMode ? routeCoordinates : processedCoordinates;
 
                 if (animationIndex < animationData.length) {
-                    // Skip multiple points for very high speeds
-                    animationIndex = Math.min(animationIndex + pointsPerFrame, animationData.length - 1);
                     // Build the animated trail path
                     let displayPath;
 
@@ -801,12 +799,30 @@
                     if (followMode && animationIndex % 10 === 0) {
                         map.panTo([animationData[animationIndex].lat, animationData[animationIndex].lng]);
                     }
-                } else {
-                    // Animation complete
-                    pauseAnimation();
-                    document.getElementById('progress').textContent = '100%';
-                    // Reset for replay capability
-                    animationIndex = animationData.length; // Mark as complete
+
+                    // Increment index for next frame (with speed multiplier)
+                    animationIndex = Math.min(animationIndex + pointsPerFrame, animationData.length);
+
+                    // Check if we've reached the end
+                    if (animationIndex >= animationData.length) {
+                        // Show final state
+                        const lastPoint = animationData[animationData.length - 1];
+                        currentMarker.setLatLng([lastPoint.lat, lastPoint.lng]);
+
+                        if (!timeMode) {
+                            displayPath = processedCoordinates.map(coord => [coord.lat, coord.lng]);
+                        } else {
+                            displayPath = routeCoordinates.map(coord => [coord.lat, coord.lng]);
+                        }
+                        animatedPolyline.setLatLngs(displayPath);
+
+                        document.getElementById('progress').textContent = '100%';
+                        document.getElementById('elevation').textContent = Math.round(lastPoint.elevation || 0) + ' m';
+
+                        // Animation complete - pause and reset button
+                        pauseAnimation();
+                        animationIndex = animationData.length; // Mark as complete for replay
+                    }
                 }
             }, frameInterval);
         }
