@@ -343,8 +343,8 @@
         </button>
         <div class="speed-control">
             <label for="speedSlider">Speed:</label>
-            <input type="range" id="speedSlider" min="1" max="1000" value="200">
-            <span id="speedValue">200x</span>
+            <input type="range" id="speedSlider" min="1" max="1000" value="100">
+            <span id="speedValue">100x</span>
         </div>
     </div>
 
@@ -360,7 +360,7 @@
         let endMarker;
         let animationIndex = 0;
         let isPlaying = false;
-        let animationSpeed = 200;
+        let animationSpeed = 100; // Will be dynamically calculated
         let animationInterval;
         let totalDistance = 0;
         let followMode = false;
@@ -390,7 +390,14 @@
 
         // Initialize the map
         function initMap() {
-            map = L.map('map').setView([37.5629, -122.5126], 13);
+            map = L.map('map', {
+                zoomControl: false // Disable default zoom control to reposition it
+            }).setView([37.5629, -122.5126], 13);
+
+            // Add zoom control to top-right
+            L.control.zoom({
+                position: 'topright'
+            }).addTo(map);
 
             // Start with street map
             currentTileLayer = tileLayers.streets;
@@ -461,6 +468,7 @@
                 processRouteForAnimation();
                 displayRoute();
                 calculateStats();
+                calculateOptimalSpeed();
                 document.getElementById('loading').classList.add('hidden');
             }
         }
@@ -712,6 +720,29 @@
             document.getElementById('points').textContent = routeCoordinates.length;
         }
 
+        // Calculate optimal speed for 30-second animation
+        function calculateOptimalSpeed() {
+            const targetDuration = 30; // seconds
+            const animationData = timeMode ? routeCoordinates : processedCoordinates;
+            const numPoints = animationData.length;
+
+            // Calculate frames needed for 30 seconds at 60fps (approximately)
+            const totalFrames = targetDuration * 60;
+
+            // Calculate optimal speed
+            let optimalSpeed = Math.round((numPoints / targetDuration) * 2);
+
+            // Clamp between 1 and 1000
+            optimalSpeed = Math.max(1, Math.min(1000, optimalSpeed));
+
+            // Set the calculated speed
+            animationSpeed = optimalSpeed;
+            document.getElementById('speedSlider').value = animationSpeed;
+            document.getElementById('speedValue').textContent = animationSpeed + 'x';
+
+            console.log(`Route has ${numPoints} points. Setting speed to ${animationSpeed}x for ~30 second animation`);
+        }
+
         // Calculate distance between two points using Haversine formula
         function calculateDistance(lat1, lon1, lat2, lon2) {
             const R = 6371e3;
@@ -877,6 +908,9 @@
             // Reprocess coordinates for new mode
             processRouteForAnimation();
 
+            // Recalculate optimal speed for new mode
+            calculateOptimalSpeed();
+
             // Reset animation to apply new mode
             if (isPlaying) {
                 pauseAnimation();
@@ -898,6 +932,7 @@
                 reader.onload = function(e) {
                     parseGPX(e.target.result);
                     processRouteForAnimation();
+                    calculateOptimalSpeed();
                     resetAnimation();
                 };
                 reader.readAsText(file);
