@@ -760,26 +760,14 @@
                 const animationData = timeMode ? routeCoordinates : processedCoordinates;
 
                 if (animationIndex < animationData.length) {
-                    // For smooth animation, show the actual route up to current processed point
+                    // Build the animated trail path
                     let displayPath;
 
                     if (!timeMode) {
-                        // In smooth mode, find the corresponding index in original route
-                        const currentProcessedPoint = processedCoordinates[animationIndex];
-                        let originalIndex = 0;
-
-                        // Find where we are in the original route
-                        for (let i = 0; i < routeCoordinates.length; i++) {
-                            if (routeCoordinates[i].lat === currentProcessedPoint.lat &&
-                                routeCoordinates[i].lng === currentProcessedPoint.lng) {
-                                originalIndex = i;
-                                break;
-                            }
-                        }
-
-                        displayPath = routeCoordinates.slice(0, originalIndex + 1).map(coord => [coord.lat, coord.lng]);
+                        // In smooth mode, show the smoothed path up to current point
+                        displayPath = processedCoordinates.slice(0, animationIndex + 1).map(coord => [coord.lat, coord.lng]);
                     } else {
-                        // In realistic mode, show all points up to current index
+                        // In realistic mode, show all original points up to current index
                         displayPath = routeCoordinates.slice(0, animationIndex + 1).map(coord => [coord.lat, coord.lng]);
                     }
 
