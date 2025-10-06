@@ -1,6 +1,6 @@
 # GPX Route Animator
 
-A web-based application for visualizing and animating GPX (GPS Exchange Format) files on interactive maps with multiple viewing modes and animation controls.
+A vibe-coded web-based application for visualizing and animating GPX (GPS Exchange Format) files on interactive maps with multiple viewing modes and animation controls.
 
 ## Features
 
@@ -247,11 +247,3 @@ This project is open source and available under the MIT License.
 ## Contributing
 
 Contributions are welcome! Please feel free to submit a Pull Request.
-
-## Support
-
-For issues or questions, please open an issue on GitHub or contact the maintainers.
-
----
-
-Built with ❤️ using Leaflet.js and OpenStreetMap
