@@ -470,27 +470,159 @@
             processedCoordinates = [];
 
             if (!timeMode) {
-                // Smooth mode: Remove duplicate points and create evenly spaced animation
-                let lastLat = null;
-                let lastLng = null;
+                // Smooth mode: Intelligent clustering with dynamic radius
+                if (routeCoordinates.length === 0) return;
 
-                for (let i = 0; i < routeCoordinates.length; i++) {
-                    const coord = routeCoordinates[i];
+                // Calculate dynamic cluster radius based on route characteristics
+                const distances = [];
+                for (let i = 1; i < routeCoordinates.length; i++) {
+                    const dist = calculateDistance(
+                        routeCoordinates[i-1].lat,
+                        routeCoordinates[i-1].lng,
+                        routeCoordinates[i].lat,
+                        routeCoordinates[i].lng
+                    );
+                    distances.push(dist);
+                }
 
-                    // Skip duplicate consecutive points (where user stayed still)
-                    if (lastLat !== coord.lat || lastLng !== coord.lng) {
-                        processedCoordinates.push(coord);
-                        lastLat = coord.lat;
-                        lastLng = coord.lng;
+                // Sort to find median distance
+                const sortedDist = [...distances].sort((a, b) => a - b);
+                const medianDist = sortedDist[Math.floor(sortedDist.length / 2)];
+
+                // Dynamic cluster radius: 3x median distance or 5 meters, whichever is larger
+                // This adapts to the GPS accuracy and movement patterns
+                const clusterRadius = Math.max(5, medianDist * 3);
+
+                console.log(`Clustering with radius: ${clusterRadius.toFixed(1)} meters (median dist: ${medianDist.toFixed(2)}m)`);
+
+                // Perform intelligent clustering
+                let clusteredPoints = [];
+                let currentCluster = [routeCoordinates[0]];
+
+                for (let i = 1; i < routeCoordinates.length; i++) {
+                    const point = routeCoordinates[i];
+                    const clusterCenter = getClusterCenter(currentCluster);
+
+                    const distFromCluster = calculateDistance(
+                        clusterCenter.lat,
+                        clusterCenter.lng,
+                        point.lat,
+                        point.lng
+                    );
+
+                    if (distFromCluster <= clusterRadius) {
+                        // Add to current cluster
+                        currentCluster.push(point);
+                    } else {
+                        // Start new cluster
+                        clusteredPoints.push(getClusterCenter(currentCluster));
+                        currentCluster = [point];
                     }
                 }
 
-                console.log(`Smooth mode: Reduced ${routeCoordinates.length} points to ${processedCoordinates.length} unique points`);
+                // Don't forget the last cluster
+                if (currentCluster.length > 0) {
+                    clusteredPoints.push(getClusterCenter(currentCluster));
+                }
+
+                // Apply smoothing to clustered points
+                processedCoordinates = smoothPath(clusteredPoints);
+
+                console.log(`Smooth mode: Reduced ${routeCoordinates.length} points to ${clusteredPoints.length} clusters, smoothed to ${processedCoordinates.length} points`);
             } else {
                 // Realistic mode: Keep all points including duplicates for time-accurate animation
                 processedCoordinates = [...routeCoordinates];
                 console.log(`Realistic mode: Using all ${routeCoordinates.length} points with time delays`);
             }
+        }
+
+        // Get the center point of a cluster (average position)
+        function getClusterCenter(cluster) {
+            if (cluster.length === 0) return null;
+
+            let sumLat = 0, sumLng = 0, sumEle = 0;
+            let validElevations = 0;
+
+            for (let point of cluster) {
+                sumLat += point.lat;
+                sumLng += point.lng;
+                if (point.elevation) {
+                    sumEle += point.elevation;
+                    validElevations++;
+                }
+            }
+
+            // Use the time from the middle point of the cluster
+            const middleIndex = Math.floor(cluster.length / 2);
+
+            return {
+                lat: sumLat / cluster.length,
+                lng: sumLng / cluster.length,
+                elevation: validElevations > 0 ? sumEle / validElevations : 0,
+                time: cluster[middleIndex].time
+            };
+        }
+
+        // Smooth the path using cubic spline interpolation for natural curves
+        function smoothPath(points) {
+            if (points.length <= 2) return points;
+
+            const smoothed = [];
+            const interpolationFactor = 3; // Add this many interpolated points between each pair
+
+            for (let i = 0; i < points.length - 1; i++) {
+                const p0 = points[Math.max(0, i - 1)];
+                const p1 = points[i];
+                const p2 = points[i + 1];
+                const p3 = points[Math.min(points.length - 1, i + 2)];
+
+                // Add the current point
+                smoothed.push(p1);
+
+                // Interpolate between p1 and p2
+                for (let t = 1; t <= interpolationFactor; t++) {
+                    const ratio = t / (interpolationFactor + 1);
+                    const interpolated = catmullRomInterpolate(p0, p1, p2, p3, ratio);
+                    smoothed.push(interpolated);
+                }
+            }
+
+            // Add the last point
+            smoothed.push(points[points.length - 1]);
+
+            return smoothed;
+        }
+
+        // Catmull-Rom spline interpolation for smooth curves
+        function catmullRomInterpolate(p0, p1, p2, p3, t) {
+            const t2 = t * t;
+            const t3 = t2 * t;
+
+            const v0 = (p2.lat - p0.lat) * 0.5;
+            const v1 = (p3.lat - p1.lat) * 0.5;
+
+            const lat = p1.lat +
+                       v0 * t +
+                       (3 * (p2.lat - p1.lat) - 2 * v0 - v1) * t2 +
+                       (2 * (p1.lat - p2.lat) + v0 + v1) * t3;
+
+            const v0lng = (p2.lng - p0.lng) * 0.5;
+            const v1lng = (p3.lng - p1.lng) * 0.5;
+
+            const lng = p1.lng +
+                       v0lng * t +
+                       (3 * (p2.lng - p1.lng) - 2 * v0lng - v1lng) * t2 +
+                       (2 * (p1.lng - p2.lng) + v0lng + v1lng) * t3;
+
+            // Linear interpolation for elevation
+            const elevation = p1.elevation + (p2.elevation - p1.elevation) * t;
+
+            return {
+                lat: lat,
+                lng: lng,
+                elevation: elevation,
+                time: p1.time // Keep time from original point
+            };
         }
 
         // Display the complete route on map
