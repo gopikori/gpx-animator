@@ -746,6 +746,16 @@
             if (isPlaying) {
                 pauseAnimation();
             } else {
+                // Check if animation has completed and needs reset
+                const animationData = timeMode ? routeCoordinates : processedCoordinates;
+                if (animationIndex >= animationData.length) {
+                    // Reset for replay
+                    animationIndex = 0;
+                    animatedPolyline.setLatLngs([]);
+                    currentMarker.setLatLng([animationData[0].lat, animationData[0].lng]);
+                    document.getElementById('progress').textContent = '0%';
+                    document.getElementById('elevation').textContent = Math.round(animationData[0].elevation || 0) + ' m';
+                }
                 startAnimation();
             }
         }
@@ -795,6 +805,8 @@
                     // Animation complete
                     pauseAnimation();
                     document.getElementById('progress').textContent = '100%';
+                    // Reset for replay capability
+                    animationIndex = animationData.length; // Mark as complete
                 }
             }, frameInterval);
         }
