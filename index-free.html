@@ -343,8 +343,8 @@
         </button>
         <div class="speed-control">
             <label for="speedSlider">Speed:</label>
-            <input type="range" id="speedSlider" min="1" max="100" value="10">
-            <span id="speedValue">10x</span>
+            <input type="range" id="speedSlider" min="1" max="1000" value="100">
+            <span id="speedValue">100x</span>
         </div>
     </div>
 
@@ -360,7 +360,7 @@
         let endMarker;
         let animationIndex = 0;
         let isPlaying = false;
-        let animationSpeed = 10;
+        let animationSpeed = 100;
         let animationInterval;
         let totalDistance = 0;
         let followMode = false;
@@ -756,10 +756,16 @@
             document.getElementById('playIcon').textContent = '⏸️';
             document.getElementById('playText').textContent = 'Pause';
 
+            // Calculate frame interval - faster speeds mean more points per frame
+            const pointsPerFrame = Math.max(1, Math.floor(animationSpeed / 50));
+            const frameInterval = Math.max(10, Math.floor(500 / animationSpeed));
+
             animationInterval = setInterval(() => {
                 const animationData = timeMode ? routeCoordinates : processedCoordinates;
 
                 if (animationIndex < animationData.length) {
+                    // Skip multiple points for very high speeds
+                    animationIndex = Math.min(animationIndex + pointsPerFrame, animationData.length - 1);
                     // Build the animated trail path
                     let displayPath;
 
@@ -785,14 +791,12 @@
                     if (followMode && animationIndex % 10 === 0) {
                         map.panTo([animationData[animationIndex].lat, animationData[animationIndex].lng]);
                     }
-
-                    animationIndex++;
                 } else {
                     // Animation complete
                     pauseAnimation();
                     document.getElementById('progress').textContent = '100%';
                 }
-            }, 1000 / animationSpeed);
+            }, frameInterval);
         }
 
         // Pause animation
