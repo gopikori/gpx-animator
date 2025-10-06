@@ -265,6 +265,29 @@
                 box-shadow: 0 0 0 0 rgba(102, 126, 234, 0);
             }
         }
+
+        .filename-display {
+            position: absolute;
+            top: 70px;
+            left: 20px;
+            background: rgba(255, 255, 255, 0.95);
+            padding: 0.7rem 1rem;
+            border-radius: 12px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+            z-index: 1000;
+            color: #333;
+            font-size: 0.9rem;
+            font-weight: 500;
+            backdrop-filter: blur(10px);
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .filename-display::before {
+            content: "📄";
+            font-size: 1rem;
+        }
     </style>
 </head>
 <body>
@@ -284,6 +307,10 @@
             📁 Choose GPX File
         </label>
         <input type="file" id="gpxFile" accept=".gpx">
+    </div>
+
+    <div class="filename-display" id="filenameDisplay">
+        Loading...
     </div>
 
     <div class="info-panel" id="infoPanel">
@@ -426,9 +453,10 @@
         // Load the default GPX file
         async function loadDefaultGPX() {
             try {
-                const response = await fetch('20251004_114742.gpx');
+                const response = await fetch('sample.gpx');
                 const text = await response.text();
                 parseGPX(text);
+                updateFilename('sample.gpx');
             } catch (error) {
                 console.error('Error loading default GPX file:', error);
                 document.getElementById('loading').classList.add('hidden');
@@ -924,10 +952,16 @@
             console.log(modeInfo);
         }
 
+        // Update filename display
+        function updateFilename(filename) {
+            document.getElementById('filenameDisplay').textContent = filename;
+        }
+
         // Handle file upload
         function handleFileUpload(event) {
             const file = event.target.files[0];
             if (file && file.name.toLowerCase().endsWith('.gpx')) {
+                updateFilename(file.name);
                 const reader = new FileReader();
                 reader.onload = function(e) {
                     parseGPX(e.target.result);
