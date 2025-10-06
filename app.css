@@ -1,0 +1,609 @@
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    height: 100vh;
+    overflow: hidden;
+    background: #000;
+}
+
+#map {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 100%;
+}
+
+.header {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    background: linear-gradient(to bottom, rgba(0,0,0,0.8), transparent);
+    padding: 1rem 2rem;
+    z-index: 1000;
+    pointer-events: none;
+}
+
+.header h1 {
+    color: white;
+    font-size: 1.5rem;
+    font-weight: 600;
+    text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.controls {
+    position: absolute;
+    bottom: 30px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(255, 255, 255, 0.95);
+    padding: 1rem 2rem;
+    border-radius: 50px;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    z-index: 1000;
+    backdrop-filter: blur(10px);
+}
+
+.controls button {
+    padding: 0.7rem 1.5rem;
+    border: none;
+    border-radius: 25px;
+    font-size: 1rem;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    font-weight: 500;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.controls button:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+}
+
+#playBtn {
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    color: white;
+}
+
+#resetBtn {
+    background: #f0f0f0;
+    color: #333;
+}
+
+.view-controls {
+    position: absolute;
+    top: 70px;
+    right: 20px;
+    background: rgba(255, 255, 255, 0.95);
+    padding: 0.5rem;
+    border-radius: 12px;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+    z-index: 1000;
+    backdrop-filter: blur(10px);
+}
+
+.view-btn {
+    display: block;
+    width: 100%;
+    padding: 0.7rem 1rem;
+    margin: 0.25rem 0;
+    border: none;
+    border-radius: 8px;
+    background: #f0f0f0;
+    color: #333;
+    cursor: pointer;
+    font-weight: 500;
+    transition: all 0.3s ease;
+    text-align: left;
+}
+
+.view-btn:hover {
+    background: #e0e0e0;
+}
+
+.view-btn.active {
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    color: white;
+}
+
+.speed-control {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0 1rem;
+    border-left: 2px solid #e0e0e0;
+    color: #333;
+}
+
+.speed-control label {
+    font-size: 0.9rem;
+    font-weight: 500;
+}
+
+.speed-control input[type="range"] {
+    width: 100px;
+    cursor: pointer;
+}
+
+#speedValue {
+    font-weight: 600;
+    color: #667eea;
+    min-width: 30px;
+    text-align: center;
+}
+
+.info-panel {
+    position: absolute;
+    bottom: 30px;
+    left: 20px;
+    background: rgba(255, 255, 255, 0.95);
+    padding: 1rem;
+    border-radius: 12px;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+    z-index: 1000;
+    color: #333;
+    min-width: 200px;
+    backdrop-filter: blur(10px);
+}
+
+.info-item {
+    display: flex;
+    justify-content: space-between;
+    margin: 0.5rem 0;
+    font-size: 0.9rem;
+}
+
+.info-label {
+    font-weight: 500;
+    color: #666;
+}
+
+.info-value {
+    font-weight: 600;
+    color: #333;
+}
+
+.loading {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    text-align: center;
+    z-index: 1000;
+    color: white;
+}
+
+.loading.hidden {
+    display: none;
+}
+
+.spinner {
+    border: 3px solid rgba(102, 126, 234, 0.1);
+    border-top: 3px solid #667eea;
+    border-radius: 50%;
+    width: 50px;
+    height: 50px;
+    animation: spin 1s linear infinite;
+    margin: 0 auto 1rem;
+}
+
+@keyframes spin {
+    0% { transform: rotate(0deg); }
+    100% { transform: rotate(360deg); }
+}
+
+.file-input {
+    position: absolute;
+    bottom: 30px;
+    right: 20px;
+    z-index: 1000;
+}
+
+.file-label {
+    background: rgba(255, 255, 255, 0.95);
+    padding: 0.7rem 1.5rem;
+    border-radius: 25px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: #333;
+    font-weight: 500;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+    transition: all 0.3s ease;
+    backdrop-filter: blur(10px);
+}
+
+.file-label:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+}
+
+#gpxFile {
+    display: none;
+}
+
+.pulse-marker {
+    background: #667eea;
+    border: 3px solid white;
+    border-radius: 50%;
+    width: 20px;
+    height: 20px;
+    box-shadow: 0 2px 5px rgba(0,0,0,0.3);
+    animation: pulse 2s infinite;
+}
+
+@keyframes pulse {
+    0% {
+        box-shadow: 0 0 0 0 rgba(102, 126, 234, 0.7);
+    }
+    70% {
+        box-shadow: 0 0 0 20px rgba(102, 126, 234, 0);
+    }
+    100% {
+        box-shadow: 0 0 0 0 rgba(102, 126, 234, 0);
+    }
+}
+
+.filename-display {
+    position: absolute;
+    top: 70px;
+    left: 20px;
+    background: rgba(255, 255, 255, 0.95);
+    padding: 0.7rem 1rem;
+    border-radius: 12px;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+    z-index: 1000;
+    color: #333;
+    font-size: 0.9rem;
+    font-weight: 500;
+    backdrop-filter: blur(10px);
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    max-width: 250px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.filename-display::before {
+    content: "📄";
+    font-size: 1rem;
+    flex-shrink: 0;
+}
+
+/* Hidden by default; shown on mobile via media query */
+.mobile-info { display: none; }
+
+/* SVG icon styles for play/pause button */
+.play-icon-svg {
+    width: 24px;
+    height: 24px;
+    fill: white;
+    display: block;
+    margin: 0 auto;
+}
+
+#playBtn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+#playIcon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-right: 0.25rem;
+}
+
+/* Mobile Responsive Styles */
+@media (max-width: 768px) {
+    /* Hide desktop header on mobile */
+    .header {
+        display: none;
+    }
+
+    /* Compact mobile-only info bar at top */
+    .filename-display {
+        position: fixed;
+        top: 10px;
+        left: 10px;
+        right: 140px; /* More space for Choose GPX button */
+        padding: 0.4rem 0.6rem;
+        font-size: 0.75rem;
+        border-radius: 8px;
+        background: rgba(0, 0, 0, 0.7);
+        color: white;
+        z-index: 1001;
+        max-width: calc(100% - 160px);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .filename-display::before {
+        font-size: 0.8rem;
+    }
+
+    /* Mobile menu button */
+    .file-input {
+        position: fixed;
+        top: 10px;
+        right: 10px;
+        bottom: auto;
+        z-index: 1001;
+    }
+
+    .file-label {
+        padding: 0.4rem 0.6rem;
+        font-size: 0.75rem;
+        background: rgba(0, 0, 0, 0.7);
+        color: white;
+        border-radius: 8px;
+        min-height: auto;
+    }
+
+    /* Minimal floating controls at bottom */
+    .controls {
+        position: fixed;
+        bottom: 10px;
+        left: 10px;
+        right: 10px;
+        transform: none;
+        padding: 0.5rem;
+        flex-direction: row;
+        gap: 0.3rem;
+        background: rgba(0, 0, 0, 0.8);
+        border-radius: 15px;
+    }
+
+    .controls button {
+        flex: 1;
+        padding: 0.6rem 0.3rem;
+        font-size: 0.8rem;
+        background: rgba(255, 255, 255, 0.1);
+        color: white;
+        border-radius: 10px;
+    }
+
+    .controls button:hover,
+    .controls button:active {
+        background: rgba(255, 255, 255, 0.2);
+    }
+
+    #playBtn {
+        background: rgba(102, 126, 234, 0.5);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    #playBtn #playIcon {
+        margin-right: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    #playBtn .play-icon-svg {
+        width: 20px;
+        height: 20px;
+        display: block;
+    }
+
+    #resetBtn, #followBtn, #timeModeBtn {
+        flex: 0 0 auto;
+        width: auto;
+        padding: 0.6rem;
+    }
+
+    /* Hide text labels on mobile, show only icons */
+    #playText, #followText, #timeModeText {
+        display: none;
+    }
+
+    /* Compact speed control */
+    .speed-control {
+        flex: 1;
+        border-left: 1px solid rgba(255, 255, 255, 0.2);
+        padding: 0 0.5rem;
+        display: flex;
+        align-items: center;
+        gap: 0.3rem;
+    }
+
+    .speed-control label {
+        display: none;
+    }
+
+    .speed-control input[type="range"] {
+        flex: 1;
+        height: 20px;
+    }
+
+    #speedValue {
+        color: white;
+        font-size: 0.7rem;
+        min-width: 35px;
+    }
+
+    /* Hide desktop info panel on mobile */
+    .info-panel {
+        display: none;
+    }
+
+    /* Floating map style buttons */
+    .view-controls {
+        position: fixed;
+        top: 50px;
+        right: 10px;
+        left: auto;
+        padding: 0;
+        background: transparent;
+        box-shadow: none;
+        display: flex;
+        flex-direction: column;
+        gap: 0.3rem;
+    }
+
+    .view-btn {
+        width: 40px;
+        height: 40px;
+        padding: 0;
+        margin: 0;
+        border-radius: 50%;
+        background: rgba(0, 0, 0, 0.7);
+        color: white;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.2rem;
+        box-shadow: 0 2px 5px rgba(0,0,0,0.3);
+    }
+
+    .view-btn.active {
+        background: rgba(102, 126, 234, 0.8);
+        color: white;
+    }
+
+    /* Hide text, show only emoji icons */
+    .view-btn {
+        font-size: 0;
+    }
+
+    .view-btn::before {
+        font-size: 1.2rem;
+    }
+
+    #streetView::before { content: "🗺️"; }
+    #satelliteView::before { content: "🛰️"; }
+    #topoView::before { content: "⛰️"; }
+    #cycleView::before { content: "🚴"; }
+
+    /* Mobile-optimized progress overlay */
+    .mobile-info {
+        position: fixed;
+        top: 50px;
+        left: 10px;
+        background: rgba(0, 0, 0, 0.7);
+        color: white;
+        padding: 0.3rem 0.6rem;
+        border-radius: 8px;
+        font-size: 0.7rem;
+        z-index: 1000;
+        display: flex;
+        gap: 0.8rem;
+    }
+
+    .mobile-info-item {
+        display: flex;
+        gap: 0.3rem;
+    }
+
+    .mobile-info-label {
+        opacity: 0.7;
+    }
+
+    .mobile-info-value {
+        font-weight: 600;
+    }
+}
+
+/* Even smaller mobile devices */
+@media (max-width: 480px) {
+    .controls {
+        bottom: 5px;
+        left: 5px;
+        right: 5px;
+        padding: 0.4rem;
+    }
+
+    .controls button {
+        padding: 0.5rem 0.2rem;
+        font-size: 0.75rem;
+    }
+
+    .view-btn {
+        width: 35px;
+        height: 35px;
+    }
+
+    .view-btn::before {
+        font-size: 1rem;
+    }
+}
+
+/* Landscape orientation - ultra minimal */
+@media (max-height: 500px) and (orientation: landscape) {
+    .filename-display {
+        top: 5px;
+        padding: 0.3rem 0.5rem;
+        font-size: 0.7rem;
+    }
+
+    .file-input {
+        top: 5px;
+    }
+
+    .controls {
+        bottom: 5px;
+        padding: 0.3rem;
+    }
+
+    .controls button {
+        padding: 0.4rem 0.2rem;
+    }
+
+    .view-controls {
+        top: 40px;
+        flex-direction: row;
+    }
+
+    .view-btn {
+        width: 30px;
+        height: 30px;
+    }
+
+    .mobile-info {
+        display: none;
+    }
+}
+
+/* CSP-safe utility classes */
+.is-hidden { display: none !important; }
+.controls #followBtn.active-toggle,
+.controls #timeModeBtn.active-toggle {
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    color: white;
+}
+.start-label {
+    background: #4CAF50;
+    color: white;
+    padding: 5px 10px;
+    border-radius: 20px;
+    font-weight: bold;
+    box-shadow: 0 2px 5px rgba(0,0,0,0.3);
+}
+.end-label {
+    background: #f44336;
+    color: white;
+    padding: 5px 10px;
+    border-radius: 20px;
+    font-weight: bold;
+    box-shadow: 0 2px 5px rgba(0,0,0,0.3);
+}
