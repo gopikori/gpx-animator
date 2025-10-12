@@ -63,11 +63,9 @@ GPX Route Animator is a web-based application that brings your GPS tracks to lif
 ## 🎥 Video Export Demo
 
 <p align="center">
-  <a href="https://github.com/gopikori/gpx-animator/raw/main/docs/images/animation.webm">
-    <img src="docs/images/street-map.png" alt="Click to view video export sample" width="600">
-  </a>
+  <img src="docs/images/animation.gif" alt="Animation preview" width="300">
   <br>
-  <em>📹 Click the image above to download and view a sample exported animation (3.3 MB WebM)</em>
+  <em>📹 Sample exported animation preview</em>
 </p>
 
 The video export feature allows you to:
