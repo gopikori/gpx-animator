@@ -159,36 +159,6 @@ http://localhost:10000
 - **Secure**: Strong Content Security Policy (CSP) implemented
 - **Open Source**: Full code transparency
 
-## 🚀 Deployment
-
-### Deploy to Render (Recommended)
-
-1. Fork this repository
-2. Create account on [Render](https://render.com)
-3. New > Web Service > Connect your GitHub repo
-4. Settings:
-   - Build Command: `npm install`
-   - Start Command: `npm start`
-5. Deploy!
-
-### Deploy to GitHub Pages
-
-1. Fork this repository
-2. Go to Settings → Pages
-3. Select "Deploy from a branch" > main > / (root)
-4. Your app will be available at: `https://[username].github.io/gpx-animator/`
-
-### Deploy to Netlify
-
-Simply drag and drop the project folder to [Netlify Drop](https://app.netlify.com/drop)
-
-### Deploy to Vercel
-
-```bash
-npm i -g vercel
-vercel
-```
-
 ## 📁 Project Structure
 
 ```
@@ -224,42 +194,6 @@ gpx-animator/
 - Optimized tile loading with CORS support
 - Memory-efficient processing for large GPX files
 
-## 🎨 Customization
-
-### Changing Default Animation Duration
-
-Modify the target duration in `app.js`:
-```javascript
-const targetDuration = 30; // Change to desired seconds
-```
-
-### Adding Custom Map Layers
-
-Add new tile providers in the `tileLayers` object:
-```javascript
-customLayer: L.tileLayer('https://your-tile-server/{z}/{x}/{y}.png', {
-    attribution: 'Your Attribution',
-    maxZoom: 19
-})
-```
-
-## 🐛 Troubleshooting
-
-### GPX File Not Loading
-- Ensure the GPX file is valid XML format
-- Check browser console for errors (F12)
-- Verify file size is reasonable (< 50MB recommended)
-
-### Video Export Issues
-- Ensure browser supports MediaRecorder API
-- Check console for CORS errors
-- Try using Chrome/Firefox for best compatibility
-
-### Map Not Displaying
-- Check internet connection (requires tile server access)
-- Try refreshing the page
-- Clear browser cache
-
 ## 🤝 Contributing
 
 Contributions are welcome! Please feel free to submit a Pull Request.
@@ -281,14 +215,3 @@ This project is open source and available under the MIT License.
 - [ArcGIS](https://www.arcgis.com/) for satellite imagery
 - [USGS](https://www.usgs.gov/) for topographic maps
 - [CyclOSM](https://www.cyclosm.org/) for cycling-focused maps
-
-## 📧 Contact
-
-- **Repository**: [https://github.com/gopikori/gpx-animator](https://github.com/gopikori/gpx-animator)
-- **Live Demo**: [https://gpx-animator.onrender.com](https://gpx-animator.onrender.com)
-
----
-
-<p align="center">
-  Made with ❤️ for the GPS tracking community
-</p>
