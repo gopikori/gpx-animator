@@ -624,6 +624,55 @@ function handleFileUpload(event) {
 // Check if mobile and show/hide appropriate UI
 function checkMobileView() {
   // Visibility handled via CSS media queries in app.css
+
+  // Check MediaRecorder support and show/hide export button
+  checkExportSupport();
+}
+
+// Check if video export is supported in the current browser
+function checkExportSupport() {
+  const exportBtn = document.getElementById('openExportBtn');
+  if (!exportBtn) return;
+
+  // Check for MediaRecorder support
+  const isSupported = typeof MediaRecorder !== 'undefined';
+
+  if (!isSupported) {
+    // Hide export button if not supported
+    exportBtn.style.display = 'none';
+    console.warn('MediaRecorder not supported - export button hidden');
+  } else {
+    // Show export button and add browser info
+    exportBtn.style.display = 'block';
+
+    // Log browser capabilities
+    const userAgent = navigator.userAgent;
+    const isIOS = /iPad|iPhone|iPod/.test(userAgent) && !window.MSStream;
+    const isSafari = /^((?!chrome|android).)*safari/i.test(userAgent);
+    const isChrome = /Chrome/.test(userAgent) && /Google Inc/.test(navigator.vendor);
+    const isFirefox = /Firefox/.test(userAgent);
+
+    console.log('Browser Export Capabilities:');
+    console.log(`- MediaRecorder: ${isSupported ? 'Supported' : 'Not Supported'}`);
+    console.log(`- Browser: ${isIOS ? 'iOS ' : ''}${isSafari ? 'Safari' : isChrome ? 'Chrome' : isFirefox ? 'Firefox' : 'Other'}`);
+
+    // Check codec support
+    if (MediaRecorder.isTypeSupported) {
+      const codecs = [
+        'video/webm;codecs=vp9',
+        'video/webm;codecs=vp8',
+        'video/webm',
+        'video/mp4',
+      ];
+      const supportedCodecs = codecs.filter(c => MediaRecorder.isTypeSupported(c));
+      console.log(`- Supported codecs: ${supportedCodecs.join(', ') || 'Default only'}`);
+    }
+
+    // iOS-specific warning
+    if (isIOS && isSafari) {
+      console.log('⚠️ iOS Safari detected - MediaRecorder requires iOS 14.3+');
+    }
+  }
 }
 
 // Event listeners
@@ -722,11 +771,17 @@ function setExportStatus(text) {
 
 // --- Export Logic (WebM 30s, 720p, static viewport) ---
 async function exportAnimation() {
+  console.log('Starting video export...');
+
   if (!routeCoordinates || routeCoordinates.length < 2) {
     throw new Error('No route loaded');
   }
+
+  // Check MediaRecorder support with better error messages
   if (typeof MediaRecorder === 'undefined') {
-    throw new Error('MediaRecorder is not supported in this browser');
+    const msg = 'MediaRecorder is not supported in this browser. Please use Chrome, Firefox, or Safari 14.1+';
+    console.error(msg);
+    throw new Error(msg);
   }
 
   const bgEl = document.getElementById('exportBackgroundSelect') || document.getElementById('exportBackground');
@@ -739,6 +794,8 @@ async function exportAnimation() {
   const fps = 30;
   const durationMs = 30000;
   const pad = 40; // px padding when fitting bounds
+
+  console.log(`Export settings: ${width}x${height}, ${fps}fps, ${durationMs}ms, background: ${background}`);
 
   // Build overlay and canvas in DOM (visible)
   const { overlay, canvas, ctx, overlayStatusEl, closeBtn } = createExportOverlay(width, height);
@@ -754,13 +811,21 @@ async function exportAnimation() {
   const fit = computeViewport(bounds, width, height, pad);
   const { center, zoom } = fit;
 
+  console.log(`Viewport: center=${center.lat},${center.lng}, zoom=${zoom}`);
+
   // Precompute pixel positions for the chosen zoom
   const animationData = timeMode ? routeCoordinates : processedCoordinates;
   const pxPoints = animationData.map(p => latLngToPoint(p.lat, p.lng, zoom));
 
-  // Draw background tiles once
+  // Draw background tiles once with CORS support
   setExportStatus('Loading tiles...');
-  await drawTiles(bg, background, center, zoom, width, height);
+  try {
+    await drawTiles(bg, background, center, zoom, width, height);
+    console.log('Tiles loaded successfully');
+  } catch (error) {
+    console.error('Error loading tiles:', error);
+    setExportStatus('Warning: Some tiles may not have loaded properly');
+  }
 
   // Optionally draw full route in gray on background
   bg.save();
@@ -774,26 +839,93 @@ async function exportAnimation() {
   bg.stroke();
   bg.restore();
 
-  // Prepare recorder (draw first frame before starting)
-  const stream = canvas.captureStream(fps);
+  // Enhanced mime type detection with more fallbacks
   const mimeType = selectSupportedMime([
-    'video/mp4;codecs=h264',
-    'video/mp4',
     'video/webm;codecs=vp9',
     'video/webm;codecs=vp8',
-    'video/webm'
+    'video/webm',
+    'video/mp4;codecs=h264',
+    'video/mp4',
+    'video/x-matroska;codecs=avc1'
   ]);
-  const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+
+  console.log(`Selected MIME type: ${mimeType || 'default'}`);
+
+  // Prepare recorder with enhanced error handling
+  let stream;
+  try {
+    stream = canvas.captureStream(fps);
+    if (!stream || stream.getTracks().length === 0) {
+      throw new Error('Failed to capture canvas stream');
+    }
+    console.log(`Canvas stream created with ${stream.getTracks().length} tracks`);
+  } catch (error) {
+    console.error('Failed to capture canvas stream:', error);
+    throw new Error('Failed to initialize video capture. The canvas may be tainted by cross-origin content.');
+  }
+
+  // Create MediaRecorder with error handling
+  let recorder;
+  try {
+    const recorderOptions = {
+      mimeType: mimeType,
+      videoBitsPerSecond: 2500000 // 2.5 Mbps for better quality
+    };
+
+    if (mimeType) {
+      recorder = new MediaRecorder(stream, recorderOptions);
+    } else {
+      // Fallback without specific mime type
+      recorder = new MediaRecorder(stream);
+    }
+
+    console.log(`MediaRecorder created with state: ${recorder.state}`);
+  } catch (error) {
+    console.error('Failed to create MediaRecorder:', error);
+    throw new Error('Failed to create MediaRecorder. Please try a different browser.');
+  }
+
   const chunks = [];
-  recorder.ondataavailable = e => { if (e.data) chunks.push(e.data); };
-  const recorded = new Promise(resolve => recorder.onstop = resolve);
+  let totalDataSize = 0;
+
+  // Enhanced data collection
+  recorder.ondataavailable = e => {
+    if (e.data && e.data.size > 0) {
+      chunks.push(e.data);
+      totalDataSize += e.data.size;
+      console.log(`Data chunk received: ${e.data.size} bytes (total: ${totalDataSize} bytes)`);
+    } else {
+      console.warn('Empty data chunk received');
+    }
+  };
+
+  // Error handling
+  recorder.onerror = e => {
+    console.error('MediaRecorder error:', e);
+    setExportStatus('Recording error occurred');
+  };
+
+  const recorded = new Promise((resolve, reject) => {
+    recorder.onstop = () => {
+      console.log(`Recording stopped. Total chunks: ${chunks.length}, Total size: ${totalDataSize} bytes`);
+      resolve();
+    };
+    recorder.onerror = reject;
+  });
 
   // Draw first frame at t=0 to guarantee data
   renderFrame(0);
 
-  // Animate frames for exactly 30s
-  setExportStatus('Recording 0%...');
-  recorder.start();
+  // Start recording with error handling
+  try {
+    setExportStatus('Recording 0%...');
+    recorder.start(100); // Request data every 100ms for more consistent chunks
+    console.log('Recording started');
+  } catch (error) {
+    console.error('Failed to start recording:', error);
+    throw new Error('Failed to start recording');
+  }
+
   const start = performance.now();
 
   function renderFrame(t) {
@@ -841,12 +973,39 @@ async function exportAnimation() {
   requestAnimationFrame(frame);
 
   await recorded;
+
+  // Validate recording data
+  if (chunks.length === 0) {
+    console.error('No video chunks were recorded');
+    throw new Error('Recording failed: No data was captured');
+  }
+
+  if (totalDataSize === 0) {
+    console.error('Video chunks have zero total size');
+    throw new Error('Recording failed: Video has zero size');
+  }
+
   const type = mimeType || 'video/webm';
   const blob = new Blob(chunks.filter(Boolean), { type });
+
+  console.log(`Creating blob: ${chunks.length} chunks, type: ${type}, blob size: ${blob.size} bytes`);
+
+  if (blob.size === 0) {
+    console.error('Generated blob has size 0');
+    throw new Error('Recording failed: Generated video file is empty');
+  }
+
+  // Generate filename
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const filename = `gpx-animation-${background}-${orientation}-${stamp}.${(type).includes('mp4')?'mp4':'webm'}`;
+  const extension = type.includes('mp4') ? 'mp4' : 'webm';
+  const filename = `gpx-animation-${background}-${orientation}-${stamp}.${extension}`;
+
+  console.log(`Export successful: ${filename} (${(blob.size / 1024 / 1024).toFixed(2)} MB)`);
+
+  // Download the blob
   await downloadBlob(blob, filename, overlayStatusEl);
-  // Close overlay after successful automatic download; if a manual link was shown, allow user to close
+
+  // Close overlay after successful automatic download
   if (overlay && overlay.dataset.autoDownloaded === 'true') {
     overlay.remove();
   } else if (closeBtn) {
@@ -855,9 +1014,25 @@ async function exportAnimation() {
 }
 
 function selectSupportedMime(list) {
+  const supported = [];
+
+  // Check each mime type and log support
   for (const m of list) {
-    if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) return m;
+    if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) {
+      supported.push(m);
+      console.log(`✓ Supported: ${m}`);
+    } else {
+      console.log(`✗ Not supported: ${m}`);
+    }
   }
+
+  // Return the first supported type, or null if none supported
+  if (supported.length > 0) {
+    console.log(`Selected codec: ${supported[0]}`);
+    return supported[0];
+  }
+
+  console.warn('No preferred codecs supported, will use browser default');
   return null;
 }
 
@@ -935,25 +1110,58 @@ async function drawTiles(ctx, style, center, zoom, width, height) {
 }
 
 function tileUrl(style, z, x, y) {
+  // Use tile servers that are known to work well with CORS
+  // Note: Some tile servers may have usage limits
   switch (style) {
     case 'satellite':
+      // ArcGIS generally supports CORS
       return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
     case 'topo':
+      // USGS topo maps
       return `https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/${z}/${y}/${x}`;
     case 'cycle':
+      // CyclOSM tiles - may have CORS issues, but we'll try
       return `https://a.tile-cyclosm.openstreetmap.fr/cyclosm/${z}/${x}/${y}.png`;
     case 'streets':
     default:
+      // OpenStreetMap - may have CORS issues depending on the tile server
+      // Using the 'a' subdomain for consistency
       return `https://a.tile.openstreetmap.org/${z}/${x}/${y}.png`;
   }
 }
 
 function drawTile(ctx, url, dx, dy) {
-  return new Promise(resolve => {
+  return new Promise((resolve, reject) => {
     const img = new Image();
-    // Do not set crossOrigin to avoid blocking loads when CORS is not enabled; canvas may be tainted which is OK for captureStream
-    img.onload = () => { try { ctx.drawImage(img, dx, dy); } catch (e) { /* ignore draw errors */ } resolve(); };
-    img.onerror = () => resolve();
+
+    // Set crossOrigin to enable canvas capture for video export
+    // This is CRITICAL for MediaRecorder to work properly
+    img.crossOrigin = 'anonymous';
+
+    img.onload = () => {
+      try {
+        ctx.drawImage(img, dx, dy);
+        console.log(`Tile loaded: ${url.substring(0, 50)}...`);
+        resolve();
+      } catch (e) {
+        console.error(`Failed to draw tile: ${e.message}`);
+        // Draw a placeholder if tile fails
+        ctx.fillStyle = '#f0f0f0';
+        ctx.fillRect(dx, dy, 256, 256);
+        resolve();
+      }
+    };
+
+    img.onerror = (e) => {
+      console.warn(`Failed to load tile: ${url.substring(0, 50)}...`);
+      // Draw a placeholder tile on error
+      ctx.fillStyle = '#f0f0f0';
+      ctx.fillRect(dx, dy, 256, 256);
+      ctx.strokeStyle = '#ddd';
+      ctx.strokeRect(dx, dy, 256, 256);
+      resolve(); // Don't reject, just continue with placeholder
+    };
+
     img.src = url;
   });
 }
@@ -962,28 +1170,66 @@ async function downloadBlob(blob, filename, overlayStatusEl) {
   const url = URL.createObjectURL(blob);
   const supportsDownload = 'download' in HTMLAnchorElement.prototype;
   const status = overlayStatusEl || document.getElementById('exportStatus');
-  if (supportsDownload) {
+
+  // Detect iOS
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
+
+  console.log(`Download method: ${supportsDownload ? 'Direct download' : 'Manual save required'}`);
+
+  if (supportsDownload && !isIOS) {
+    // Desktop browsers and Android - direct download
     const a = document.createElement('a');
     a.href = url;
     a.download = filename;
     // Keep link in DOM briefly to appease some browsers
     document.body.appendChild(a);
     a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-    setExportStatus('Export complete.');
+
+    // Small delay before cleanup
+    setTimeout(() => {
+      a.remove();
+      URL.revokeObjectURL(url);
+    }, 100);
+
+    setExportStatus('Export complete! Check your Downloads folder.');
     const overlay = document.querySelector('.export-overlay');
     if (overlay) overlay.dataset.autoDownloaded = 'true';
   } else {
-    // iOS Safari and some mobile browsers: present a clickable link
+    // iOS Safari and browsers without download support
     if (status) {
       status.innerHTML = '';
+
+      // Create a more prominent download link for iOS
+      const instructions = document.createElement('div');
+      instructions.style.textAlign = 'center';
+
+      const text = document.createElement('p');
+      text.textContent = isIOS ?
+        'Video ready! Tap below to open, then tap Share → Save Video' :
+        'Video ready! Click below to save';
+      text.style.marginBottom = '10px';
+
       const link = document.createElement('a');
       link.href = url;
+      link.download = filename; // Still set for browsers that might support it
       link.target = '_blank';
       link.rel = 'noopener';
-      link.textContent = 'Tap to open video (then Save)';
-      status.appendChild(link);
+      link.textContent = '📥 Download Video';
+      link.style.cssText = `
+        display: inline-block;
+        padding: 10px 20px;
+        background: #667eea;
+        color: white;
+        text-decoration: none;
+        border-radius: 5px;
+        font-weight: bold;
+      `;
+
+      instructions.appendChild(text);
+      instructions.appendChild(link);
+      status.appendChild(instructions);
+
+      console.log(`Manual download link created for ${filename}`);
     }
   }
 }
