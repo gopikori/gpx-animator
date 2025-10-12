@@ -66,6 +66,38 @@
         </div>
     </div>
 
+    <button class="export-fab" id="openExportBtn" title="Export Video">Export Video</button>
+    <div class="export-modal is-hidden" id="exportModal" role="dialog" aria-modal="true" aria-labelledby="exportTitle">
+        <div class="export-dialog">
+            <div class="export-header">
+                <h3 id="exportTitle">Export</h3>
+                <button class="export-close" id="cancelExportBtn" aria-label="Close">✕</button>
+            </div>
+            <div class="export-body">
+                <div class="export-row">
+                    <label for="exportBackgroundSelect">Background</label>
+                    <select id="exportBackgroundSelect">
+                        <option value="streets">Street Map</option>
+                        <option value="satellite">Satellite</option>
+                        <option value="topo">Topographic</option>
+                        <option value="cycle">Cycling Map</option>
+                    </select>
+                </div>
+                <div class="export-row">
+                    <label for="exportOrientationSelect">Orientation</label>
+                    <select id="exportOrientationSelect">
+                        <option value="landscape">Landscape 1280×720</option>
+                        <option value="portrait">Portrait 720×1280</option>
+                    </select>
+                </div>
+                <div class="export-status" id="exportStatus"></div>
+            </div>
+            <div class="export-footer">
+                <button id="startExportBtn" class="export-start">Start Export</button>
+            </div>
+        </div>
+    </div>
+
     <div class="view-controls">
         <button class="view-btn active" id="streetView">
             🗺️ Street Map

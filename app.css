@@ -607,3 +607,105 @@ body {
     font-weight: bold;
     box-shadow: 0 2px 5px rgba(0,0,0,0.3);
 }
+
+/* Export entry button */
+.export-fab {
+    position: absolute;
+    top: 120px;
+    left: 20px;
+    z-index: 1000;
+    background: rgba(0,0,0,0.7);
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    padding: 6px 12px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+/* Export modal */
+.export-modal {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.45);
+    z-index: 1100;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.export-modal.is-hidden { display: none; }
+
+.export-dialog {
+    width: 92%;
+    max-width: 420px;
+    background: #fff;
+    color: #333;
+    border-radius: 12px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+    overflow: hidden;
+}
+
+.export-header { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid #eee; }
+.export-header h3 { margin: 0; font-size: 1rem; }
+.export-close { background: transparent; border: none; font-size: 1rem; cursor: pointer; color: #666; }
+.export-body { padding: 12px 16px; }
+.export-footer { padding: 12px 16px; border-top: 1px solid #eee; }
+.export-start { width: 100%; padding: 10px 12px; border: none; border-radius: 8px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: #fff; font-weight: 600; cursor: pointer; }
+
+.export-body .export-row { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.6rem; }
+.export-body label { font-size: 0.9rem; font-weight: 500; color: #666; }
+.export-body select { flex: 1; padding: 0.35rem 0.5rem; border-radius: 8px; border: 1px solid #ddd; }
+.export-status { margin-top: 0.5rem; font-size: 0.85rem; color: #555; min-height: 1.2em; }
+
+@media (max-width: 768px) {
+    .export-fab {
+        top: auto;
+        /* Position just above the bottom controls with a small gap */
+        bottom: 58px;
+        left: 10px;
+        background: rgba(0,0,0,0.45); /* more transparent on mobile */
+    }
+}
+
+/* Fullscreen overlay used during on-screen export */
+.export-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 2000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0,0,0,0.1);
+}
+
+.export-overlay .export-canvas {
+    /* Canvas keeps its intrinsic resolution; we scale to fit viewport */
+    box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+    background: #000; /* letterbox areas */
+}
+
+.export-overlay .export-overlay-ui {
+    position: absolute;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(0,0,0,0.55);
+    color: #fff;
+    padding: 6px 10px;
+    border-radius: 8px;
+    font-size: 0.9rem;
+    display: flex;
+    gap: 10px;
+    align-items: center;
+}
+
+.export-overlay .export-overlay-ui a { color: #fff; text-decoration: underline; }
+.export-overlay .export-overlay-ui button {
+    background: rgba(255,255,255,0.15);
+    border: 1px solid rgba(255,255,255,0.25);
+    color: #fff;
+    border-radius: 6px;
+    padding: 4px 8px;
+    cursor: pointer;
+}

@@ -673,4 +673,358 @@ document.addEventListener('DOMContentLoaded', function () {
   if (followBtnEl) followBtnEl.classList.toggle('active-toggle', followMode);
   const timeModeBtnEl = document.getElementById('timeModeBtn');
   if (timeModeBtnEl) timeModeBtnEl.classList.toggle('active-toggle', timeMode);
+
+  // Export modal events
+  const openExportBtn = document.getElementById('openExportBtn');
+  const exportModal = document.getElementById('exportModal');
+  const startExportBtn = document.getElementById('startExportBtn');
+  const cancelExportBtn = document.getElementById('cancelExportBtn');
+
+  function openExportModal() {
+    // Preselect current background based on active view button
+    const bgSelect = document.getElementById('exportBackgroundSelect');
+    if (bgSelect) {
+      const current = (document.querySelector('.view-controls .view-btn.active') || {}).id || 'streetView';
+      const mapKey = current.replace('View','');
+      if ([...bgSelect.options].some(o => o.value === mapKey)) bgSelect.value = mapKey;
+    }
+    if (exportModal) exportModal.classList.remove('is-hidden');
+    setExportStatus('');
+  }
+  function closeExportModal() {
+    if (exportModal) exportModal.classList.add('is-hidden');
+  }
+
+  if (openExportBtn) openExportBtn.addEventListener('click', openExportModal);
+  if (cancelExportBtn) cancelExportBtn.addEventListener('click', closeExportModal);
+  if (startExportBtn) startExportBtn.addEventListener('click', async () => {
+    try {
+      startExportBtn.disabled = true;
+      setExportStatus('Preparing export...');
+      await exportAnimation();
+    } catch (e) {
+      console.error(e);
+      setExportStatus('Export failed. See console for details.');
+      const closeInOverlay = document.querySelector('.export-overlay .export-overlay-ui button');
+      if (closeInOverlay) closeInOverlay.style.display = 'inline-block';
+    } finally {
+      startExportBtn.disabled = false;
+    }
+  });
 });
+
+function setExportStatus(text) {
+  const overlayStatus = document.querySelector('.export-overlay .export-overlay-ui .status');
+  if (overlayStatus) overlayStatus.textContent = text || '';
+  const el = document.getElementById('exportStatus');
+  if (el) el.textContent = text || '';
+}
+
+// --- Export Logic (WebM 30s, 720p, static viewport) ---
+async function exportAnimation() {
+  if (!routeCoordinates || routeCoordinates.length < 2) {
+    throw new Error('No route loaded');
+  }
+  if (typeof MediaRecorder === 'undefined') {
+    throw new Error('MediaRecorder is not supported in this browser');
+  }
+
+  const bgEl = document.getElementById('exportBackgroundSelect') || document.getElementById('exportBackground');
+  const orEl = document.getElementById('exportOrientationSelect') || document.getElementById('exportOrientation');
+  const background = bgEl ? bgEl.value : 'streets';
+  const orientation = orEl ? orEl.value : 'landscape';
+
+  const width = orientation === 'portrait' ? 720 : 1280;
+  const height = orientation === 'portrait' ? 1280 : 720;
+  const fps = 30;
+  const durationMs = 30000;
+  const pad = 40; // px padding when fitting bounds
+
+  // Build overlay and canvas in DOM (visible)
+  const { overlay, canvas, ctx, overlayStatusEl, closeBtn } = createExportOverlay(width, height);
+
+  // Background buffer canvas to avoid redrawing tiles each frame
+  const bgCanvas = document.createElement('canvas');
+  bgCanvas.width = width;
+  bgCanvas.height = height;
+  const bg = bgCanvas.getContext('2d');
+
+  // Fit bounds to get center + zoom
+  const bounds = getRouteBounds(routeCoordinates);
+  const fit = computeViewport(bounds, width, height, pad);
+  const { center, zoom } = fit;
+
+  // Precompute pixel positions for the chosen zoom
+  const animationData = timeMode ? routeCoordinates : processedCoordinates;
+  const pxPoints = animationData.map(p => latLngToPoint(p.lat, p.lng, zoom));
+
+  // Draw background tiles once
+  setExportStatus('Loading tiles...');
+  await drawTiles(bg, background, center, zoom, width, height);
+
+  // Optionally draw full route in gray on background
+  bg.save();
+  bg.lineWidth = 3;
+  bg.strokeStyle = 'rgba(153,153,153,0.5)';
+  bg.beginPath();
+  for (let i = 0; i < pxPoints.length; i++) {
+    const pt = canvasPoint(pxPoints[i], center, zoom, width, height);
+    if (i === 0) bg.moveTo(pt.x, pt.y); else bg.lineTo(pt.x, pt.y);
+  }
+  bg.stroke();
+  bg.restore();
+
+  // Prepare recorder (draw first frame before starting)
+  const stream = canvas.captureStream(fps);
+  const mimeType = selectSupportedMime([
+    'video/mp4;codecs=h264',
+    'video/mp4',
+    'video/webm;codecs=vp9',
+    'video/webm;codecs=vp8',
+    'video/webm'
+  ]);
+  const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+  const chunks = [];
+  recorder.ondataavailable = e => { if (e.data) chunks.push(e.data); };
+  const recorded = new Promise(resolve => recorder.onstop = resolve);
+
+  // Draw first frame at t=0 to guarantee data
+  renderFrame(0);
+
+  // Animate frames for exactly 30s
+  setExportStatus('Recording 0%...');
+  recorder.start();
+  const start = performance.now();
+
+  function renderFrame(t) {
+    const idx = Math.max(1, Math.floor(t * (pxPoints.length - 1)));
+    // Draw background snapshot
+    ctx.clearRect(0, 0, width, height);
+    ctx.drawImage(bgCanvas, 0, 0);
+    // Draw animated trail and marker
+    ctx.save();
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = '#667eea';
+    ctx.beginPath();
+    for (let i = 0; i <= idx; i++) {
+      const pt = canvasPoint(pxPoints[i], center, zoom, width, height);
+      if (i === 0) ctx.moveTo(pt.x, pt.y); else ctx.lineTo(pt.x, pt.y);
+    }
+    ctx.stroke();
+    const cur = canvasPoint(pxPoints[idx], center, zoom, width, height);
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(cur.x, cur.y, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#667eea';
+    ctx.beginPath();
+    ctx.arc(cur.x, cur.y, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function frame(now) {
+    const elapsed = now - start;
+    const t = Math.min(1, elapsed / durationMs);
+    renderFrame(t);
+
+    const pct = Math.round(t * 100);
+    setExportStatus(`Recording ${pct}%...`);
+
+    if (elapsed < durationMs) {
+      requestAnimationFrame(frame);
+    } else {
+      try { recorder.requestData && recorder.requestData(); } catch (e) {}
+      recorder.stop();
+    }
+  }
+  requestAnimationFrame(frame);
+
+  await recorded;
+  const type = mimeType || 'video/webm';
+  const blob = new Blob(chunks.filter(Boolean), { type });
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const filename = `gpx-animation-${background}-${orientation}-${stamp}.${(type).includes('mp4')?'mp4':'webm'}`;
+  await downloadBlob(blob, filename, overlayStatusEl);
+  // Close overlay after successful automatic download; if a manual link was shown, allow user to close
+  if (overlay && overlay.dataset.autoDownloaded === 'true') {
+    overlay.remove();
+  } else if (closeBtn) {
+    closeBtn.style.display = 'inline-block';
+  }
+}
+
+function selectSupportedMime(list) {
+  for (const m of list) {
+    if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) return m;
+  }
+  return null;
+}
+
+function getRouteBounds(points) {
+  let minLat = Infinity, minLng = Infinity, maxLat = -Infinity, maxLng = -Infinity;
+  for (const p of points) {
+    if (!p) continue;
+    if (p.lat < minLat) minLat = p.lat;
+    if (p.lat > maxLat) maxLat = p.lat;
+    if (p.lng < minLng) minLng = p.lng;
+    if (p.lng > maxLng) maxLng = p.lng;
+  }
+  return { minLat, minLng, maxLat, maxLng };
+}
+
+function computeViewport(bounds, width, height, pad = 40, maxZoom = 20, minZoom = 1) {
+  const z0p1 = projectZ0(bounds.minLat, bounds.minLng);
+  const z0p2 = projectZ0(bounds.maxLat, bounds.maxLng);
+  const dx0 = Math.abs(z0p2.x - z0p1.x);
+  const dy0 = Math.abs(z0p2.y - z0p1.y);
+  const availW = Math.max(1, width - 2 * pad);
+  const availH = Math.max(1, height - 2 * pad);
+  const sx = availW / (dx0 || 1);
+  const sy = availH / (dy0 || 1);
+  const s = Math.min(sx, sy);
+  let zoom = Math.floor(Math.log2(s));
+  zoom = Math.max(minZoom, Math.min(maxZoom, isFinite(zoom) ? zoom : minZoom));
+  const center = { lat: (bounds.minLat + bounds.maxLat) / 2, lng: (bounds.minLng + bounds.maxLng) / 2 };
+  return { center, zoom };
+}
+
+function projectZ0(lat, lng) {
+  const siny = Math.sin(lat * Math.PI / 180);
+  const y = 0.5 - Math.log((1 + Math.min(Math.max(siny, -0.9999), 0.9999)) / (1 - Math.min(Math.max(siny, -0.9999), 0.9999))) / (4 * Math.PI);
+  const x = (lng + 180) / 360;
+  return { x: x * 256, y: y * 256 }; // z0 uses scale 256
+}
+
+function latLngToPoint(lat, lng, zoom) {
+  const siny = Math.sin(lat * Math.PI / 180);
+  const scale = 256 * Math.pow(2, zoom);
+  const x = (lng + 180) / 360 * scale;
+  const y = (0.5 - Math.log((1 + Math.min(Math.max(siny, -0.9999), 0.9999)) / (1 - Math.min(Math.max(siny, -0.9999), 0.9999))) / (4 * Math.PI)) * scale;
+  return { x, y };
+}
+
+function canvasPoint(worldPt, center, zoom, width, height) {
+  const c = latLngToPoint(center.lat, center.lng, zoom);
+  const dx = worldPt.x - c.x;
+  const dy = worldPt.y - c.y;
+  return { x: Math.round(width / 2 + dx), y: Math.round(height / 2 + dy) };
+}
+
+async function drawTiles(ctx, style, center, zoom, width, height) {
+  const n = Math.pow(2, zoom);
+  const centerPx = latLngToPoint(center.lat, center.lng, zoom);
+  const topLeft = { x: centerPx.x - width / 2, y: centerPx.y - height / 2 };
+  const xStart = Math.floor(topLeft.x / 256);
+  const yStart = Math.floor(topLeft.y / 256);
+  const xEnd = Math.floor((topLeft.x + width) / 256);
+  const yEnd = Math.floor((topLeft.y + height) / 256);
+
+  const tasks = [];
+  for (let ty = yStart; ty <= yEnd; ty++) {
+    if (ty < 0 || ty >= n) continue; // y outside world
+    for (let tx = xStart; tx <= xEnd; tx++) {
+      const wrapX = ((tx % n) + n) % n;
+      const px = tx * 256 - topLeft.x;
+      const py = ty * 256 - topLeft.y;
+      const url = tileUrl(style, zoom, wrapX, ty);
+      tasks.push(drawTile(ctx, url, px, py));
+    }
+  }
+  await Promise.all(tasks);
+}
+
+function tileUrl(style, z, x, y) {
+  switch (style) {
+    case 'satellite':
+      return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
+    case 'topo':
+      return `https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/${z}/${y}/${x}`;
+    case 'cycle':
+      return `https://a.tile-cyclosm.openstreetmap.fr/cyclosm/${z}/${x}/${y}.png`;
+    case 'streets':
+    default:
+      return `https://a.tile.openstreetmap.org/${z}/${x}/${y}.png`;
+  }
+}
+
+function drawTile(ctx, url, dx, dy) {
+  return new Promise(resolve => {
+    const img = new Image();
+    // Do not set crossOrigin to avoid blocking loads when CORS is not enabled; canvas may be tainted which is OK for captureStream
+    img.onload = () => { try { ctx.drawImage(img, dx, dy); } catch (e) { /* ignore draw errors */ } resolve(); };
+    img.onerror = () => resolve();
+    img.src = url;
+  });
+}
+
+async function downloadBlob(blob, filename, overlayStatusEl) {
+  const url = URL.createObjectURL(blob);
+  const supportsDownload = 'download' in HTMLAnchorElement.prototype;
+  const status = overlayStatusEl || document.getElementById('exportStatus');
+  if (supportsDownload) {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    // Keep link in DOM briefly to appease some browsers
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    setExportStatus('Export complete.');
+    const overlay = document.querySelector('.export-overlay');
+    if (overlay) overlay.dataset.autoDownloaded = 'true';
+  } else {
+    // iOS Safari and some mobile browsers: present a clickable link
+    if (status) {
+      status.innerHTML = '';
+      const link = document.createElement('a');
+      link.href = url;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      link.textContent = 'Tap to open video (then Save)';
+      status.appendChild(link);
+    }
+  }
+}
+
+function createExportOverlay(width, height) {
+  // Close modal to avoid layering conflicts
+  const modal = document.getElementById('exportModal');
+  if (modal) modal.classList.add('is-hidden');
+
+  const overlay = document.createElement('div');
+  overlay.className = 'export-overlay';
+
+  const ui = document.createElement('div');
+  ui.className = 'export-overlay-ui';
+  const statusSpan = document.createElement('span');
+  statusSpan.className = 'status';
+  statusSpan.textContent = 'Preparing export...';
+  const closeBtn = document.createElement('button');
+  closeBtn.textContent = 'Close';
+  closeBtn.style.display = 'none';
+  closeBtn.addEventListener('click', () => {
+    overlay.remove();
+  });
+  ui.appendChild(statusSpan);
+  ui.appendChild(closeBtn);
+
+  const canvas = document.createElement('canvas');
+  canvas.className = 'export-canvas';
+  canvas.width = width;
+  canvas.height = height;
+
+  // Scale canvas to fit viewport while preserving aspect ratio
+  const vw = window.innerWidth, vh = window.innerHeight;
+  const scale = Math.min(vw / width, vh / height);
+  canvas.style.width = Math.round(width * scale) + 'px';
+  canvas.style.height = Math.round(height * scale) + 'px';
+
+  overlay.appendChild(canvas);
+  overlay.appendChild(ui);
+  document.body.appendChild(overlay);
+
+  const ctx = canvas.getContext('2d');
+  return { overlay, canvas, ctx, overlayStatusEl: statusSpan, closeBtn };
+}
