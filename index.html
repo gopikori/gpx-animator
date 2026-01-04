@@ -66,6 +66,35 @@
         </div>
     </div>
 
+    <!-- Elevation Profile Panel -->
+    <div class="elevation-profile" id="elevationProfile">
+        <div class="elevation-header" id="elevationHeader">
+            <span class="elevation-title">Elevation Profile</span>
+            <span class="elevation-toggle" id="elevationToggle">▼</span>
+        </div>
+        <div class="elevation-content" id="elevationContent">
+            <div class="elevation-stats">
+                <div class="elevation-stat">
+                    <span class="stat-label">Min</span>
+                    <span class="stat-value" id="elevMin">0 m</span>
+                </div>
+                <div class="elevation-stat">
+                    <span class="stat-label">Max</span>
+                    <span class="stat-value" id="elevMax">0 m</span>
+                </div>
+                <div class="elevation-stat">
+                    <span class="stat-label">Gain</span>
+                    <span class="stat-value" id="elevGain">0 m</span>
+                </div>
+                <div class="elevation-stat">
+                    <span class="stat-label">Loss</span>
+                    <span class="stat-value" id="elevLoss">0 m</span>
+                </div>
+            </div>
+            <canvas id="elevationCanvas" width="350" height="100"></canvas>
+        </div>
+    </div>
+
     <button class="export-fab" id="openExportBtn" title="Export Video">Export Video</button>
     <div class="export-modal is-hidden" id="exportModal" role="dialog" aria-modal="true" aria-labelledby="exportTitle">
         <div class="export-dialog">

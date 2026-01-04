@@ -16,6 +16,10 @@ let currentTileLayer;
 let timeMode = false; // false = smooth animation, true = realistic time-based
 let processedCoordinates = []; // For smooth animation mode
 
+// Elevation profile state
+let elevationProfileCollapsed = false;
+let elevationStats = { min: 0, max: 0, gain: 0, loss: 0 };
+
 // Map tile providers (all free, no API key required)
 const tileLayers = {
   streets: L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -375,6 +379,204 @@ function calculateStats() {
   if (mobileDistanceEl) mobileDistanceEl.textContent = distanceText;
   const mobileDurationEl = document.getElementById('mobileDuration');
   if (mobileDurationEl) mobileDurationEl.textContent = formatTime(totalTime);
+
+  // Calculate and display elevation profile
+  calculateElevationStats();
+  drawElevationProfile();
+}
+
+// Calculate elevation statistics
+function calculateElevationStats() {
+  if (routeCoordinates.length === 0) return;
+
+  let minElev = Infinity;
+  let maxElev = -Infinity;
+  let totalGain = 0;
+  let totalLoss = 0;
+  let prevElev = null;
+
+  for (const coord of routeCoordinates) {
+    const elev = coord.elevation || 0;
+
+    if (elev < minElev) minElev = elev;
+    if (elev > maxElev) maxElev = elev;
+
+    if (prevElev !== null) {
+      const diff = elev - prevElev;
+      if (diff > 0) {
+        totalGain += diff;
+      } else {
+        totalLoss += Math.abs(diff);
+      }
+    }
+    prevElev = elev;
+  }
+
+  // Handle edge case where all elevations are 0
+  if (minElev === Infinity) minElev = 0;
+  if (maxElev === -Infinity) maxElev = 0;
+
+  elevationStats = {
+    min: Math.round(minElev),
+    max: Math.round(maxElev),
+    gain: Math.round(totalGain),
+    loss: Math.round(totalLoss)
+  };
+
+  // Update stats display
+  const elevMinEl = document.getElementById('elevMin');
+  const elevMaxEl = document.getElementById('elevMax');
+  const elevGainEl = document.getElementById('elevGain');
+  const elevLossEl = document.getElementById('elevLoss');
+
+  if (elevMinEl) elevMinEl.textContent = elevationStats.min + ' m';
+  if (elevMaxEl) elevMaxEl.textContent = elevationStats.max + ' m';
+  if (elevGainEl) elevGainEl.textContent = '+' + elevationStats.gain + ' m';
+  if (elevLossEl) elevLossEl.textContent = '-' + elevationStats.loss + ' m';
+}
+
+// Draw elevation profile on canvas
+function drawElevationProfile(progressRatio = 0) {
+  const canvas = document.getElementById('elevationCanvas');
+  if (!canvas || routeCoordinates.length === 0) return;
+
+  const ctx = canvas.getContext('2d');
+  const width = canvas.width;
+  const height = canvas.height;
+  const padding = { top: 10, right: 10, bottom: 10, left: 10 };
+  const chartWidth = width - padding.left - padding.right;
+  const chartHeight = height - padding.top - padding.bottom;
+
+  // Clear canvas
+  ctx.clearRect(0, 0, width, height);
+
+  // Get elevation range with padding
+  const minElev = elevationStats.min;
+  const maxElev = elevationStats.max;
+  const elevRange = maxElev - minElev || 1; // Avoid division by zero
+
+  // Calculate points for the elevation curve
+  const points = [];
+  const step = Math.max(1, Math.floor(routeCoordinates.length / chartWidth));
+
+  for (let i = 0; i < routeCoordinates.length; i += step) {
+    const x = padding.left + (i / (routeCoordinates.length - 1)) * chartWidth;
+    const elev = routeCoordinates[i].elevation || 0;
+    const normalizedElev = (elev - minElev) / elevRange;
+    const y = padding.top + chartHeight - (normalizedElev * chartHeight);
+    points.push({ x, y, elev });
+  }
+
+  // Ensure last point is included
+  if (points.length > 0) {
+    const lastCoord = routeCoordinates[routeCoordinates.length - 1];
+    const lastElev = lastCoord.elevation || 0;
+    const lastY = padding.top + chartHeight - ((lastElev - minElev) / elevRange * chartHeight);
+    points.push({ x: padding.left + chartWidth, y: lastY, elev: lastElev });
+  }
+
+  if (points.length < 2) return;
+
+  // Draw gradient fill for completed portion
+  const progressX = padding.left + progressRatio * chartWidth;
+
+  // Create gradient for completed portion
+  const gradientCompleted = ctx.createLinearGradient(0, padding.top, 0, height);
+  gradientCompleted.addColorStop(0, 'rgba(102, 126, 234, 0.6)');
+  gradientCompleted.addColorStop(1, 'rgba(102, 126, 234, 0.1)');
+
+  // Create gradient for remaining portion
+  const gradientRemaining = ctx.createLinearGradient(0, padding.top, 0, height);
+  gradientRemaining.addColorStop(0, 'rgba(150, 150, 150, 0.3)');
+  gradientRemaining.addColorStop(1, 'rgba(150, 150, 150, 0.05)');
+
+  // Draw filled area for remaining (gray) portion
+  ctx.beginPath();
+  ctx.moveTo(progressX, height - padding.bottom);
+
+  let startedRemaining = false;
+  for (const pt of points) {
+    if (pt.x >= progressX) {
+      if (!startedRemaining) {
+        // Find interpolated Y at progressX
+        const interpY = getInterpolatedY(points, progressX);
+        ctx.lineTo(progressX, interpY);
+        startedRemaining = true;
+      }
+      ctx.lineTo(pt.x, pt.y);
+    }
+  }
+  ctx.lineTo(padding.left + chartWidth, height - padding.bottom);
+  ctx.closePath();
+  ctx.fillStyle = gradientRemaining;
+  ctx.fill();
+
+  // Draw filled area for completed (colored) portion
+  ctx.beginPath();
+  ctx.moveTo(padding.left, height - padding.bottom);
+
+  for (const pt of points) {
+    if (pt.x <= progressX) {
+      ctx.lineTo(pt.x, pt.y);
+    }
+  }
+
+  // Add interpolated point at progress position
+  const interpY = getInterpolatedY(points, progressX);
+  ctx.lineTo(progressX, interpY);
+  ctx.lineTo(progressX, height - padding.bottom);
+  ctx.closePath();
+  ctx.fillStyle = gradientCompleted;
+  ctx.fill();
+
+  // Draw the elevation line
+  ctx.beginPath();
+  ctx.moveTo(points[0].x, points[0].y);
+  for (let i = 1; i < points.length; i++) {
+    ctx.lineTo(points[i].x, points[i].y);
+  }
+  ctx.strokeStyle = 'rgba(102, 126, 234, 0.8)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Draw progress indicator line
+  if (progressRatio > 0 && progressRatio < 1) {
+    ctx.beginPath();
+    ctx.moveTo(progressX, padding.top);
+    ctx.lineTo(progressX, height - padding.bottom);
+    ctx.strokeStyle = 'rgba(102, 126, 234, 1)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Draw progress dot
+    ctx.beginPath();
+    ctx.arc(progressX, interpY, 5, 0, Math.PI * 2);
+    ctx.fillStyle = '#667eea';
+    ctx.fill();
+    ctx.strokeStyle = 'white';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+}
+
+// Helper function to get interpolated Y value at a given X
+function getInterpolatedY(points, targetX) {
+  for (let i = 0; i < points.length - 1; i++) {
+    if (points[i].x <= targetX && points[i + 1].x >= targetX) {
+      const ratio = (targetX - points[i].x) / (points[i + 1].x - points[i].x);
+      return points[i].y + ratio * (points[i + 1].y - points[i].y);
+    }
+  }
+  return points[points.length - 1].y;
+}
+
+// Toggle elevation profile panel
+function toggleElevationProfile() {
+  elevationProfileCollapsed = !elevationProfileCollapsed;
+  const panel = document.getElementById('elevationProfile');
+  if (panel) {
+    panel.classList.toggle('collapsed', elevationProfileCollapsed);
+  }
 }
 
 // Calculate optimal animation speed for ~30 seconds
@@ -492,6 +694,10 @@ function startAnimation() {
       document.getElementById('progress').textContent = progress + '%';
       document.getElementById('elevation').textContent = Math.round(animationData[animationIndex].elevation || 0) + ' m';
 
+      // Update elevation profile with current progress
+      const progressRatio = animationIndex / (animationData.length - 1);
+      drawElevationProfile(progressRatio);
+
       // Update mobile progress
       const mobileProgressEl = document.getElementById('mobileProgress');
       if (mobileProgressEl) {
@@ -521,6 +727,9 @@ function startAnimation() {
 
         document.getElementById('progress').textContent = '100%';
         document.getElementById('elevation').textContent = Math.round(lastPoint.elevation || 0) + ' m';
+
+        // Update elevation profile to show complete
+        drawElevationProfile(1);
 
         // Animation complete - pause and reset button
         pauseAnimation();
@@ -561,6 +770,9 @@ function resetAnimation() {
   const mobileProgressEl = document.getElementById('mobileProgress');
   if (mobileProgressEl) mobileProgressEl.textContent = '0%';
   document.getElementById('elevation').textContent = '0 m';
+
+  // Reset elevation profile to show no progress
+  drawElevationProfile(0);
 
   // Fit map to route bounds
   map.fitBounds(routePolyline.getBounds(), { padding: [50, 50] });
@@ -722,6 +934,10 @@ document.addEventListener('DOMContentLoaded', function () {
   if (followBtnEl) followBtnEl.classList.toggle('active-toggle', followMode);
   const timeModeBtnEl = document.getElementById('timeModeBtn');
   if (timeModeBtnEl) timeModeBtnEl.classList.toggle('active-toggle', timeMode);
+
+  // Elevation profile toggle
+  const elevationHeader = document.getElementById('elevationHeader');
+  if (elevationHeader) elevationHeader.addEventListener('click', toggleElevationProfile);
 
   // Export modal events
   const openExportBtn = document.getElementById('openExportBtn');
