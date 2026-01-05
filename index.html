@@ -5,12 +5,18 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>GPX Route Animator</title>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' https://cdn.jsdelivr.net; img-src 'self' data: https://*.tile.openstreetmap.org https://server.arcgisonline.com https://basemap.nationalmap.gov https://*.tile-cyclosm.openstreetmap.fr https://cdn.jsdelivr.net; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' https://cdn.jsdelivr.net 'unsafe-inline'; img-src 'self' data: blob: https://*.tile.openstreetmap.org https://server.arcgisonline.com https://basemap.nationalmap.gov https://*.tile-cyclosm.openstreetmap.fr https://cdn.jsdelivr.net; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'">
     <link rel="stylesheet" href="app.css">
 </head>
 <body>
     <div class="header">
-        <h1>GPX Route Animator</h1>
+        <h1>Travel Animator</h1>
+    </div>
+
+    <!-- Mode Tabs -->
+    <div class="mode-tabs" id="modeTabs">
+        <button class="mode-tab active" id="gpxModeTab" data-mode="gpx">GPX Track</button>
+        <button class="mode-tab" id="photoModeTab" data-mode="photo">Photo Journey</button>
     </div>
 
     <div id="map">
@@ -20,11 +26,69 @@
         </div>
     </div>
 
-    <div class="file-input">
+    <div class="file-input" id="gpxFileInput">
         <label for="gpxFile" class="file-label">
             📁 Choose GPX File
         </label>
         <input type="file" id="gpxFile" accept=".gpx">
+    </div>
+
+    <!-- Photo upload (hidden by default) -->
+    <div class="file-input is-hidden" id="photoFileInput">
+        <label for="photoFiles" class="file-label">
+            📷 Upload Photos
+        </label>
+        <input type="file" id="photoFiles" accept="image/jpeg,image/jpg,image/png,image/heic" multiple>
+    </div>
+
+    <!-- Photo Journey Setup Panel -->
+    <div class="photo-setup-panel is-hidden" id="photoSetupPanel">
+        <div class="photo-setup-header">
+            <h3>Photo Journey Setup</h3>
+            <button class="photo-setup-close" id="closePhotoSetup">✕</button>
+        </div>
+        <div class="photo-setup-body">
+            <div class="photo-list" id="photoList">
+                <p class="photo-list-empty">No photos uploaded yet. Click "Upload Photos" to add photos with GPS data.</p>
+            </div>
+            <div class="location-options">
+                <div class="location-option">
+                    <label>
+                        <input type="checkbox" id="useStartLocation">
+                        Add custom start location
+                    </label>
+                    <button class="pick-location-btn is-hidden" id="pickStartBtn">Pick on Map</button>
+                    <span class="location-preview is-hidden" id="startLocationPreview"></span>
+                </div>
+                <div class="location-option">
+                    <label>
+                        <input type="checkbox" id="useEndLocation">
+                        Add custom end location
+                    </label>
+                    <button class="pick-location-btn is-hidden" id="pickEndBtn">Pick on Map</button>
+                    <span class="location-preview is-hidden" id="endLocationPreview"></span>
+                </div>
+            </div>
+            <div class="cluster-setting">
+                <label for="clusterRadius">Group photos within:</label>
+                <select id="clusterRadius">
+                    <option value="100">100 meters</option>
+                    <option value="250">250 meters</option>
+                    <option value="500" selected>500 meters</option>
+                    <option value="1000">1 kilometer</option>
+                    <option value="2000">2 kilometers</option>
+                </select>
+            </div>
+        </div>
+        <div class="photo-setup-footer">
+            <button id="generatePhotoAnimation" class="generate-btn" disabled>Generate Animation</button>
+        </div>
+    </div>
+
+    <!-- Location Picker Indicator -->
+    <div class="location-picker-indicator is-hidden" id="locationPickerIndicator">
+        <span id="locationPickerText">Click on the map to set location</span>
+        <button id="cancelLocationPick">Cancel</button>
     </div>
 
     <div class="filename-display" id="filenameDisplay">
@@ -141,7 +205,16 @@
         </div>
     </div>
 
+    <!-- Photo Popup Container (for animation) -->
+    <div class="photo-popup-container is-hidden" id="photoPopupContainer">
+        <div class="photo-popup" id="photoPopup">
+            <div class="photo-popup-images" id="photoPopupImages"></div>
+            <div class="photo-popup-location" id="photoPopupLocation"></div>
+        </div>
+    </div>
+
     <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/exif-js@2.3.0/exif.min.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

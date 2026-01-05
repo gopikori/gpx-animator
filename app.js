@@ -16,6 +16,19 @@ let currentTileLayer;
 let timeMode = false; // false = smooth animation, true = realistic time-based
 let processedCoordinates = []; // For smooth animation mode
 
+// Photo Journey Mode Variables
+let currentMode = 'gpx'; // 'gpx' or 'photo'
+let uploadedPhotos = []; // Array of {file, dataUrl, lat, lng, timestamp, name}
+let photoLocations = []; // Clustered locations with photos
+let customStartLocation = null; // {lat, lng}
+let customEndLocation = null; // {lat, lng}
+let isPickingLocation = null; // 'start', 'end', or null
+let photoMarkers = []; // Leaflet markers for photo locations
+let photoAnimationData = null; // Processed data for photo animation
+let currentPhotoLocationIndex = 0;
+let photoPopupVisible = false;
+let photoAnimationPhase = 'idle'; // 'idle', 'traveling', 'showing_photos'
+
 // Map tile providers (all free, no API key required)
 const tileLayers = {
   streets: L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -1274,3 +1287,931 @@ function createExportOverlay(width, height) {
   const ctx = canvas.getContext('2d');
   return { overlay, canvas, ctx, overlayStatusEl: statusSpan, closeBtn };
 }
+
+// ========== Photo Journey Mode Functions ==========
+
+// Switch between GPX and Photo modes
+function switchMode(mode) {
+  if (currentMode === mode) return;
+
+  currentMode = mode;
+
+  // Update tab states
+  document.querySelectorAll('.mode-tab').forEach(tab => {
+    tab.classList.toggle('active', tab.dataset.mode === mode);
+  });
+
+  // Reset any ongoing animation
+  if (isPlaying) {
+    pauseAnimation();
+  }
+
+  // Toggle UI elements
+  const gpxFileInput = document.getElementById('gpxFileInput');
+  const photoFileInput = document.getElementById('photoFileInput');
+  const photoSetupPanel = document.getElementById('photoSetupPanel');
+  const filenameDisplay = document.getElementById('filenameDisplay');
+  const infoPanel = document.getElementById('infoPanel');
+  const timeModeBtn = document.getElementById('timeModeBtn');
+
+  if (mode === 'gpx') {
+    gpxFileInput.classList.remove('is-hidden');
+    photoFileInput.classList.add('is-hidden');
+    photoSetupPanel.classList.add('is-hidden');
+    filenameDisplay.classList.remove('is-hidden');
+    if (infoPanel) infoPanel.classList.remove('is-hidden');
+    if (timeModeBtn) timeModeBtn.classList.remove('is-hidden');
+
+    // Restore GPX display if available
+    if (routeCoordinates.length > 0) {
+      displayRoute();
+    }
+    clearPhotoMarkers();
+  } else {
+    gpxFileInput.classList.add('is-hidden');
+    photoFileInput.classList.remove('is-hidden');
+    photoSetupPanel.classList.remove('is-hidden');
+    filenameDisplay.classList.add('is-hidden');
+    if (infoPanel) infoPanel.classList.add('is-hidden');
+    if (timeModeBtn) timeModeBtn.classList.add('is-hidden');
+
+    // Clear GPX display
+    clearGPXDisplay();
+
+    // Show photo markers if available
+    if (uploadedPhotos.length > 0) {
+      updatePhotoMarkers();
+    }
+  }
+}
+
+// Clear GPX display elements
+function clearGPXDisplay() {
+  if (routePolyline) map.removeLayer(routePolyline);
+  if (animatedPolyline) map.removeLayer(animatedPolyline);
+  if (currentMarker) map.removeLayer(currentMarker);
+  if (startMarker) map.removeLayer(startMarker);
+  if (endMarker) map.removeLayer(endMarker);
+}
+
+// Clear photo markers
+function clearPhotoMarkers() {
+  photoMarkers.forEach(marker => map.removeLayer(marker));
+  photoMarkers = [];
+}
+
+// Handle photo file upload
+async function handlePhotoUpload(event) {
+  const files = Array.from(event.target.files);
+  if (files.length === 0) return;
+
+  const photoList = document.getElementById('photoList');
+  photoList.innerHTML = '<p class="photo-list-empty">Processing photos...</p>';
+
+  const newPhotos = [];
+
+  for (const file of files) {
+    try {
+      const photoData = await processPhotoFile(file);
+      newPhotos.push(photoData);
+    } catch (error) {
+      console.error(`Error processing ${file.name}:`, error);
+    }
+  }
+
+  // Add new photos to existing ones
+  uploadedPhotos = [...uploadedPhotos, ...newPhotos];
+
+  // Sort by timestamp if available
+  uploadedPhotos.sort((a, b) => {
+    if (a.timestamp && b.timestamp) {
+      return a.timestamp - b.timestamp;
+    }
+    return 0;
+  });
+
+  // Update UI
+  renderPhotoList();
+  updatePhotoMarkers();
+  updateGenerateButton();
+
+  // Fit map to show all photo locations
+  fitMapToPhotos();
+
+  // Reset file input
+  event.target.value = '';
+}
+
+// Process a single photo file
+function processPhotoFile(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+
+    reader.onload = function(e) {
+      const dataUrl = e.target.result;
+
+      // Create an image to extract EXIF
+      const img = new Image();
+      img.onload = function() {
+        // Use EXIF.js to extract GPS data
+        EXIF.getData(img, function() {
+          const lat = EXIF.getTag(this, 'GPSLatitude');
+          const latRef = EXIF.getTag(this, 'GPSLatitudeRef');
+          const lng = EXIF.getTag(this, 'GPSLongitude');
+          const lngRef = EXIF.getTag(this, 'GPSLongitudeRef');
+          const dateTimeOriginal = EXIF.getTag(this, 'DateTimeOriginal');
+
+          let latitude = null;
+          let longitude = null;
+          let timestamp = null;
+
+          // Convert GPS coordinates
+          if (lat && lng) {
+            latitude = convertDMSToDD(lat, latRef);
+            longitude = convertDMSToDD(lng, lngRef);
+          }
+
+          // Parse timestamp
+          if (dateTimeOriginal) {
+            // Format: "YYYY:MM:DD HH:MM:SS"
+            const parts = dateTimeOriginal.split(' ');
+            if (parts.length === 2) {
+              const dateParts = parts[0].split(':');
+              const timeParts = parts[1].split(':');
+              timestamp = new Date(
+                parseInt(dateParts[0]),
+                parseInt(dateParts[1]) - 1,
+                parseInt(dateParts[2]),
+                parseInt(timeParts[0]),
+                parseInt(timeParts[1]),
+                parseInt(timeParts[2])
+              );
+            }
+          }
+
+          resolve({
+            file: file,
+            name: file.name,
+            dataUrl: dataUrl,
+            lat: latitude,
+            lng: longitude,
+            timestamp: timestamp,
+            id: Date.now() + Math.random()
+          });
+        });
+      };
+
+      img.onerror = () => reject(new Error('Failed to load image'));
+      img.src = dataUrl;
+    };
+
+    reader.onerror = () => reject(new Error('Failed to read file'));
+    reader.readAsDataURL(file);
+  });
+}
+
+// Convert DMS (Degrees, Minutes, Seconds) to Decimal Degrees
+function convertDMSToDD(dms, ref) {
+  if (!dms || dms.length < 3) return null;
+
+  const degrees = dms[0];
+  const minutes = dms[1];
+  const seconds = dms[2];
+
+  let dd = degrees + (minutes / 60) + (seconds / 3600);
+
+  if (ref === 'S' || ref === 'W') {
+    dd = -dd;
+  }
+
+  return dd;
+}
+
+// Render the photo list UI
+function renderPhotoList() {
+  const photoList = document.getElementById('photoList');
+
+  if (uploadedPhotos.length === 0) {
+    photoList.innerHTML = '<p class="photo-list-empty">No photos uploaded yet. Click "Upload Photos" to add photos with GPS data.</p>';
+    return;
+  }
+
+  const photosWithGPS = uploadedPhotos.filter(p => p.lat && p.lng);
+  const photosWithoutGPS = uploadedPhotos.filter(p => !p.lat || !p.lng);
+
+  let html = '';
+
+  uploadedPhotos.forEach((photo, index) => {
+    const hasGPS = photo.lat && photo.lng;
+    html += `
+      <div class="photo-list-item ${hasGPS ? '' : 'no-gps'}" data-id="${photo.id}">
+        <img src="${photo.dataUrl}" alt="${photo.name}" class="photo-list-thumb">
+        <div class="photo-list-info">
+          <div class="photo-list-name">${photo.name}</div>
+          <div class="photo-list-coords ${hasGPS ? '' : 'no-gps'}">
+            ${hasGPS ? `${photo.lat.toFixed(4)}, ${photo.lng.toFixed(4)}` : 'No GPS data'}
+          </div>
+        </div>
+        <button class="photo-list-remove" data-index="${index}" title="Remove photo">✕</button>
+      </div>
+    `;
+  });
+
+  photoList.innerHTML = html;
+
+  // Add remove handlers
+  photoList.querySelectorAll('.photo-list-remove').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const index = parseInt(btn.dataset.index);
+      removePhoto(index);
+    });
+  });
+}
+
+// Remove a photo from the list
+function removePhoto(index) {
+  uploadedPhotos.splice(index, 1);
+  renderPhotoList();
+  updatePhotoMarkers();
+  updateGenerateButton();
+}
+
+// Update photo markers on map
+function updatePhotoMarkers() {
+  clearPhotoMarkers();
+
+  const photosWithGPS = uploadedPhotos.filter(p => p.lat && p.lng);
+
+  photosWithGPS.forEach((photo, index) => {
+    const marker = L.marker([photo.lat, photo.lng], {
+      icon: L.divIcon({
+        html: `<div class="photo-location-marker">${index + 1}</div>`,
+        className: 'custom-div-icon',
+        iconSize: [36, 36],
+        iconAnchor: [18, 18]
+      })
+    }).addTo(map);
+
+    // Add popup with thumbnail
+    marker.bindPopup(`
+      <div style="text-align: center;">
+        <img src="${photo.dataUrl}" style="max-width: 150px; max-height: 150px; border-radius: 4px;">
+        <div style="margin-top: 5px; font-size: 0.8rem;">${photo.name}</div>
+      </div>
+    `);
+
+    photoMarkers.push(marker);
+  });
+
+  // Also show custom start/end markers
+  updateCustomLocationMarkers();
+}
+
+// Update custom start/end location markers
+function updateCustomLocationMarkers() {
+  // Remove existing custom markers
+  photoMarkers = photoMarkers.filter(m => {
+    if (m._customLocation) {
+      map.removeLayer(m);
+      return false;
+    }
+    return true;
+  });
+
+  if (customStartLocation) {
+    const startM = L.marker([customStartLocation.lat, customStartLocation.lng], {
+      icon: L.divIcon({
+        html: '<div class="custom-location-marker start"></div>',
+        className: 'custom-div-icon',
+        iconSize: [20, 20],
+        iconAnchor: [10, 10]
+      })
+    }).addTo(map);
+    startM._customLocation = 'start';
+    startM.bindPopup('Custom Start Location');
+    photoMarkers.push(startM);
+  }
+
+  if (customEndLocation) {
+    const endM = L.marker([customEndLocation.lat, customEndLocation.lng], {
+      icon: L.divIcon({
+        html: '<div class="custom-location-marker end"></div>',
+        className: 'custom-div-icon',
+        iconSize: [20, 20],
+        iconAnchor: [10, 10]
+      })
+    }).addTo(map);
+    endM._customLocation = 'end';
+    endM.bindPopup('Custom End Location');
+    photoMarkers.push(endM);
+  }
+}
+
+// Fit map to show all photo locations
+function fitMapToPhotos() {
+  const photosWithGPS = uploadedPhotos.filter(p => p.lat && p.lng);
+
+  if (photosWithGPS.length === 0) return;
+
+  const bounds = L.latLngBounds(
+    photosWithGPS.map(p => [p.lat, p.lng])
+  );
+
+  // Include custom locations
+  if (customStartLocation) {
+    bounds.extend([customStartLocation.lat, customStartLocation.lng]);
+  }
+  if (customEndLocation) {
+    bounds.extend([customEndLocation.lat, customEndLocation.lng]);
+  }
+
+  map.fitBounds(bounds, { padding: [50, 50] });
+}
+
+// Update Generate button state
+function updateGenerateButton() {
+  const btn = document.getElementById('generatePhotoAnimation');
+  const photosWithGPS = uploadedPhotos.filter(p => p.lat && p.lng);
+  btn.disabled = photosWithGPS.length < 1;
+}
+
+// Start location picking mode
+function startLocationPicking(type) {
+  isPickingLocation = type;
+
+  const indicator = document.getElementById('locationPickerIndicator');
+  const text = document.getElementById('locationPickerText');
+
+  text.textContent = `Click on the map to set ${type} location`;
+  indicator.classList.remove('is-hidden');
+
+  // Update button states
+  const btn = type === 'start' ? document.getElementById('pickStartBtn') : document.getElementById('pickEndBtn');
+  btn.classList.add('picking');
+
+  // Change cursor
+  document.getElementById('map').style.cursor = 'crosshair';
+}
+
+// Cancel location picking
+function cancelLocationPicking() {
+  if (!isPickingLocation) return;
+
+  const btn = isPickingLocation === 'start' ? document.getElementById('pickStartBtn') : document.getElementById('pickEndBtn');
+  btn.classList.remove('picking');
+
+  isPickingLocation = null;
+  document.getElementById('locationPickerIndicator').classList.add('is-hidden');
+  document.getElementById('map').style.cursor = '';
+}
+
+// Handle map click for location picking
+function handleMapClickForLocation(e) {
+  if (!isPickingLocation) return;
+
+  const { lat, lng } = e.latlng;
+
+  if (isPickingLocation === 'start') {
+    customStartLocation = { lat, lng };
+    document.getElementById('startLocationPreview').textContent = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+    document.getElementById('startLocationPreview').classList.remove('is-hidden');
+  } else {
+    customEndLocation = { lat, lng };
+    document.getElementById('endLocationPreview').textContent = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+    document.getElementById('endLocationPreview').classList.remove('is-hidden');
+  }
+
+  updateCustomLocationMarkers();
+  cancelLocationPicking();
+}
+
+// Cluster photos by location
+function clusterPhotosByLocation(photos, radiusMeters) {
+  const photosWithGPS = photos.filter(p => p.lat && p.lng);
+
+  if (photosWithGPS.length === 0) return [];
+
+  // Sort by timestamp if available
+  const sorted = [...photosWithGPS].sort((a, b) => {
+    if (a.timestamp && b.timestamp) {
+      return a.timestamp - b.timestamp;
+    }
+    return 0;
+  });
+
+  const clusters = [];
+  const used = new Set();
+
+  for (let i = 0; i < sorted.length; i++) {
+    if (used.has(i)) continue;
+
+    const photo = sorted[i];
+    const cluster = {
+      photos: [photo],
+      lat: photo.lat,
+      lng: photo.lng
+    };
+
+    used.add(i);
+
+    // Find nearby photos
+    for (let j = i + 1; j < sorted.length; j++) {
+      if (used.has(j)) continue;
+
+      const other = sorted[j];
+      const dist = calculateDistance(photo.lat, photo.lng, other.lat, other.lng);
+
+      if (dist <= radiusMeters) {
+        cluster.photos.push(other);
+        used.add(j);
+      }
+    }
+
+    // Calculate cluster center
+    if (cluster.photos.length > 1) {
+      let sumLat = 0, sumLng = 0;
+      cluster.photos.forEach(p => {
+        sumLat += p.lat;
+        sumLng += p.lng;
+      });
+      cluster.lat = sumLat / cluster.photos.length;
+      cluster.lng = sumLng / cluster.photos.length;
+    }
+
+    clusters.push(cluster);
+  }
+
+  return clusters;
+}
+
+// Generate photo animation
+function generatePhotoAnimation() {
+  const radiusMeters = parseInt(document.getElementById('clusterRadius').value);
+
+  // Cluster photos
+  photoLocations = clusterPhotosByLocation(uploadedPhotos, radiusMeters);
+
+  if (photoLocations.length === 0) {
+    alert('No photos with GPS data to animate.');
+    return;
+  }
+
+  // Build animation data: list of waypoints
+  const waypoints = [];
+
+  // Add custom start if enabled
+  if (customStartLocation && document.getElementById('useStartLocation').checked) {
+    waypoints.push({
+      type: 'start',
+      lat: customStartLocation.lat,
+      lng: customStartLocation.lng,
+      photos: []
+    });
+  }
+
+  // Add photo locations
+  photoLocations.forEach((loc, index) => {
+    waypoints.push({
+      type: 'photo',
+      lat: loc.lat,
+      lng: loc.lng,
+      photos: loc.photos,
+      index: index + 1
+    });
+  });
+
+  // Add custom end if enabled
+  if (customEndLocation && document.getElementById('useEndLocation').checked) {
+    waypoints.push({
+      type: 'end',
+      lat: customEndLocation.lat,
+      lng: customEndLocation.lng,
+      photos: []
+    });
+  }
+
+  // Create route coordinates for animation
+  routeCoordinates = [];
+  processedCoordinates = [];
+
+  // Build path between waypoints with interpolation
+  for (let i = 0; i < waypoints.length; i++) {
+    const wp = waypoints[i];
+    routeCoordinates.push({
+      lat: wp.lat,
+      lng: wp.lng,
+      elevation: 0,
+      time: null,
+      waypoint: wp
+    });
+
+    // Interpolate path to next waypoint
+    if (i < waypoints.length - 1) {
+      const next = waypoints[i + 1];
+      const steps = 20; // Interpolation steps
+
+      for (let s = 1; s < steps; s++) {
+        const t = s / steps;
+        routeCoordinates.push({
+          lat: wp.lat + (next.lat - wp.lat) * t,
+          lng: wp.lng + (next.lng - wp.lng) * t,
+          elevation: 0,
+          time: null,
+          waypoint: null
+        });
+      }
+    }
+  }
+
+  // Apply smoothing
+  processedCoordinates = smoothPath(routeCoordinates);
+
+  // Mark waypoint positions in processed coordinates
+  waypoints.forEach((wp, idx) => {
+    // Find closest point in processed coordinates
+    let minDist = Infinity;
+    let minIdx = 0;
+    processedCoordinates.forEach((p, i) => {
+      const d = calculateDistance(wp.lat, wp.lng, p.lat, p.lng);
+      if (d < minDist) {
+        minDist = d;
+        minIdx = i;
+      }
+    });
+    processedCoordinates[minIdx].waypoint = wp;
+  });
+
+  // Store animation data
+  photoAnimationData = {
+    waypoints: waypoints,
+    totalLocations: waypoints.filter(w => w.type === 'photo').length
+  };
+
+  // Display route
+  displayPhotoRoute();
+
+  // Update stats
+  calculatePhotoStats();
+
+  // Reset animation
+  animationIndex = 0;
+  currentPhotoLocationIndex = 0;
+
+  // Hide setup panel
+  document.getElementById('photoSetupPanel').classList.add('is-hidden');
+
+  // Calculate optimal speed
+  calculateOptimalSpeed();
+
+  console.log(`Photo animation generated: ${waypoints.length} waypoints, ${processedCoordinates.length} path points`);
+}
+
+// Display photo route on map
+function displayPhotoRoute() {
+  // Clear existing elements
+  clearGPXDisplay();
+  clearPhotoMarkers();
+
+  // Create route polyline
+  const latlngs = processedCoordinates.map(p => [p.lat, p.lng]);
+
+  routePolyline = L.polyline(latlngs, {
+    color: '#999',
+    weight: 4,
+    opacity: 0.5,
+    dashArray: '10, 10'
+  }).addTo(map);
+
+  // Create animated polyline
+  animatedPolyline = L.polyline([], {
+    color: '#667eea',
+    weight: 5,
+    opacity: 0.8
+  }).addTo(map);
+
+  // Add waypoint markers
+  photoAnimationData.waypoints.forEach((wp, index) => {
+    let markerHtml;
+
+    if (wp.type === 'start') {
+      markerHtml = '<div class="custom-location-marker start"></div>';
+    } else if (wp.type === 'end') {
+      markerHtml = '<div class="custom-location-marker end"></div>';
+    } else {
+      markerHtml = `<div class="photo-location-marker">${wp.index}</div>`;
+    }
+
+    const marker = L.marker([wp.lat, wp.lng], {
+      icon: L.divIcon({
+        html: markerHtml,
+        className: 'custom-div-icon',
+        iconSize: wp.type === 'photo' ? [36, 36] : [20, 20],
+        iconAnchor: wp.type === 'photo' ? [18, 18] : [10, 10]
+      })
+    }).addTo(map);
+
+    marker._waypoint = wp;
+    photoMarkers.push(marker);
+  });
+
+  // Create current position marker
+  currentMarker = L.marker([processedCoordinates[0].lat, processedCoordinates[0].lng], {
+    icon: L.divIcon({
+      html: '<div class="pulse-marker"></div>',
+      className: 'custom-div-icon',
+      iconSize: [20, 20],
+      iconAnchor: [10, 10]
+    })
+  }).addTo(map);
+
+  // Fit bounds
+  map.fitBounds(routePolyline.getBounds(), { padding: [50, 50] });
+}
+
+// Calculate photo route stats
+function calculatePhotoStats() {
+  totalDistance = 0;
+
+  for (let i = 1; i < processedCoordinates.length; i++) {
+    totalDistance += calculateDistance(
+      processedCoordinates[i - 1].lat,
+      processedCoordinates[i - 1].lng,
+      processedCoordinates[i].lat,
+      processedCoordinates[i].lng
+    );
+  }
+
+  const distanceText = (totalDistance / 1000).toFixed(2) + ' km';
+  document.getElementById('distance').textContent = distanceText;
+  document.getElementById('points').textContent = photoAnimationData.totalLocations + ' locations';
+
+  const mobileDistanceEl = document.getElementById('mobileDistance');
+  if (mobileDistanceEl) mobileDistanceEl.textContent = distanceText;
+}
+
+// Show photo popup at location
+function showPhotoPopup(waypoint, markerPosition) {
+  if (!waypoint || !waypoint.photos || waypoint.photos.length === 0) return;
+
+  const container = document.getElementById('photoPopupContainer');
+  const popup = document.getElementById('photoPopup');
+  const imagesDiv = document.getElementById('photoPopupImages');
+  const locationDiv = document.getElementById('photoPopupLocation');
+
+  // Build images HTML
+  const photoCount = waypoint.photos.length;
+  let sizeClass = '';
+  if (photoCount === 1) sizeClass = 'single';
+  else if (photoCount === 2) sizeClass = 'double';
+
+  imagesDiv.className = 'photo-popup-images ' + sizeClass;
+  imagesDiv.innerHTML = waypoint.photos.slice(0, 6).map(p =>
+    `<img src="${p.dataUrl}" alt="${p.name}">`
+  ).join('');
+
+  // Location text
+  locationDiv.textContent = `Location ${waypoint.index} - ${photoCount} photo${photoCount > 1 ? 's' : ''}`;
+
+  // Position popup above marker
+  const mapContainer = document.getElementById('map');
+  const mapRect = mapContainer.getBoundingClientRect();
+
+  // Get marker screen position
+  const point = map.latLngToContainerPoint([waypoint.lat, waypoint.lng]);
+
+  container.style.left = (mapRect.left + point.x) + 'px';
+  container.style.top = (mapRect.top + point.y - 20) + 'px';
+  container.style.transform = 'translate(-50%, -100%)';
+
+  // Show with animation
+  popup.classList.remove('hiding');
+  container.classList.remove('is-hidden');
+  photoPopupVisible = true;
+
+  // Highlight marker
+  photoMarkers.forEach(m => {
+    if (m._waypoint === waypoint) {
+      const el = m.getElement();
+      if (el) {
+        const markerEl = el.querySelector('.photo-location-marker');
+        if (markerEl) markerEl.classList.add('active');
+      }
+    }
+  });
+}
+
+// Hide photo popup
+function hidePhotoPopup() {
+  if (!photoPopupVisible) return;
+
+  const container = document.getElementById('photoPopupContainer');
+  const popup = document.getElementById('photoPopup');
+
+  popup.classList.add('hiding');
+
+  setTimeout(() => {
+    container.classList.add('is-hidden');
+    popup.classList.remove('hiding');
+  }, 300);
+
+  photoPopupVisible = false;
+
+  // Remove highlight from markers
+  photoMarkers.forEach(m => {
+    const el = m.getElement();
+    if (el) {
+      const markerEl = el.querySelector('.photo-location-marker');
+      if (markerEl) markerEl.classList.remove('active');
+    }
+  });
+}
+
+// Override startAnimation for photo mode
+const originalStartAnimation = startAnimation;
+startAnimation = function() {
+  if (currentMode === 'photo' && photoAnimationData) {
+    startPhotoAnimation();
+  } else {
+    originalStartAnimation();
+  }
+};
+
+// Photo animation loop
+function startPhotoAnimation() {
+  isPlaying = true;
+  document.getElementById('playIcon').innerHTML = `
+    <svg class="play-icon-svg" viewBox="0 0 24 24">
+      <rect x="6" y="4" width="4" height="16"/>
+      <rect x="14" y="4" width="4" height="16"/>
+    </svg>
+  `;
+  document.getElementById('playText').textContent = 'Pause';
+
+  const pointsPerFrame = Math.max(1, Math.floor(animationSpeed / 50));
+  const frameInterval = Math.max(10, Math.floor(500 / animationSpeed));
+
+  let pauseUntil = 0;
+  let lastWaypointIndex = -1;
+
+  animationInterval = setInterval(() => {
+    const now = Date.now();
+
+    // Handle pause for photo display
+    if (pauseUntil > now) {
+      return;
+    }
+
+    if (animationIndex < processedCoordinates.length) {
+      // Build animated trail
+      const displayPath = processedCoordinates.slice(0, animationIndex + 1).map(p => [p.lat, p.lng]);
+      animatedPolyline.setLatLngs(displayPath);
+
+      // Update marker position
+      const currentPoint = processedCoordinates[animationIndex];
+      currentMarker.setLatLng([currentPoint.lat, currentPoint.lng]);
+
+      // Check for waypoint
+      if (currentPoint.waypoint && currentPoint.waypoint.type === 'photo') {
+        const wpIdx = photoAnimationData.waypoints.indexOf(currentPoint.waypoint);
+
+        if (wpIdx !== lastWaypointIndex) {
+          lastWaypointIndex = wpIdx;
+
+          // Show popup and pause
+          showPhotoPopup(currentPoint.waypoint);
+          pauseUntil = now + 2000; // Pause for 2 seconds
+
+          // Pan to location
+          map.panTo([currentPoint.lat, currentPoint.lng]);
+
+          return;
+        }
+      } else {
+        hidePhotoPopup();
+      }
+
+      // Update progress
+      const progress = Math.round((animationIndex / (processedCoordinates.length - 1)) * 100);
+      document.getElementById('progress').textContent = progress + '%';
+
+      const mobileProgressEl = document.getElementById('mobileProgress');
+      if (mobileProgressEl) mobileProgressEl.textContent = progress + '%';
+
+      // Follow mode
+      if (followMode && animationIndex % 10 === 0) {
+        map.panTo([currentPoint.lat, currentPoint.lng]);
+      }
+
+      animationIndex = Math.min(animationIndex + pointsPerFrame, processedCoordinates.length);
+
+      // Check completion
+      if (animationIndex >= processedCoordinates.length) {
+        hidePhotoPopup();
+        document.getElementById('progress').textContent = '100%';
+        pauseAnimation();
+        animationIndex = processedCoordinates.length;
+      }
+    }
+  }, frameInterval);
+}
+
+// Photo animation video export
+async function exportPhotoAnimation() {
+  if (!photoAnimationData) {
+    throw new Error('No photo animation data');
+  }
+
+  // Use similar export logic as GPX but with photo popups
+  await exportAnimation();
+}
+
+// Initialize photo mode event listeners
+function initPhotoModeListeners() {
+  // Mode tabs
+  document.querySelectorAll('.mode-tab').forEach(tab => {
+    tab.addEventListener('click', () => switchMode(tab.dataset.mode));
+  });
+
+  // Photo file upload
+  const photoInput = document.getElementById('photoFiles');
+  if (photoInput) {
+    photoInput.addEventListener('change', handlePhotoUpload);
+  }
+
+  // Setup panel close
+  const closeSetup = document.getElementById('closePhotoSetup');
+  if (closeSetup) {
+    closeSetup.addEventListener('click', () => {
+      document.getElementById('photoSetupPanel').classList.add('is-hidden');
+    });
+  }
+
+  // Custom location checkboxes
+  const useStart = document.getElementById('useStartLocation');
+  if (useStart) {
+    useStart.addEventListener('change', (e) => {
+      const pickBtn = document.getElementById('pickStartBtn');
+      const preview = document.getElementById('startLocationPreview');
+
+      if (e.target.checked) {
+        pickBtn.classList.remove('is-hidden');
+      } else {
+        pickBtn.classList.add('is-hidden');
+        preview.classList.add('is-hidden');
+        customStartLocation = null;
+        updateCustomLocationMarkers();
+      }
+    });
+  }
+
+  const useEnd = document.getElementById('useEndLocation');
+  if (useEnd) {
+    useEnd.addEventListener('change', (e) => {
+      const pickBtn = document.getElementById('pickEndBtn');
+      const preview = document.getElementById('endLocationPreview');
+
+      if (e.target.checked) {
+        pickBtn.classList.remove('is-hidden');
+      } else {
+        pickBtn.classList.add('is-hidden');
+        preview.classList.add('is-hidden');
+        customEndLocation = null;
+        updateCustomLocationMarkers();
+      }
+    });
+  }
+
+  // Pick location buttons
+  const pickStart = document.getElementById('pickStartBtn');
+  if (pickStart) {
+    pickStart.addEventListener('click', () => startLocationPicking('start'));
+  }
+
+  const pickEnd = document.getElementById('pickEndBtn');
+  if (pickEnd) {
+    pickEnd.addEventListener('click', () => startLocationPicking('end'));
+  }
+
+  // Cancel location picking
+  const cancelPick = document.getElementById('cancelLocationPick');
+  if (cancelPick) {
+    cancelPick.addEventListener('click', cancelLocationPicking);
+  }
+
+  // Map click for location picking
+  map.on('click', handleMapClickForLocation);
+
+  // Generate animation button
+  const generateBtn = document.getElementById('generatePhotoAnimation');
+  if (generateBtn) {
+    generateBtn.addEventListener('click', generatePhotoAnimation);
+  }
+}
+
+// Add init call to DOMContentLoaded
+const originalDOMContentLoaded = document.addEventListener;
+document.addEventListener('DOMContentLoaded', function() {
+  // Wait for map to be initialized, then init photo mode
+  setTimeout(initPhotoModeListeners, 100);
+});
